@@ -208,7 +208,10 @@ def _build(db: Session, kind: str, args: Any) -> tuple[dict, int | None, str]:
         return {}, task.id, summarize(kind, {}, task)
     if kind == "delete_event":
         event = _find_event(db, _target_id(args, "event_id"))
-        return {}, event.id, summarize(kind, {}, event)
+        # `series_id` oznacza termin zajęć (usunięcie to jego odwołanie); apply
+        # go ignoruje, służy tylko do wyświetlenia propozycji.
+        payload = {"series_id": event.series_id} if event.series_id else {}
+        return payload, event.id, summarize(kind, {}, event)
     if kind == "update_task":
         task = _find_task(db, _target_id(args, "task_id"))
         fields = {k: v for k, v in args.items() if k != "task_id"}

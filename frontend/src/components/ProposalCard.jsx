@@ -9,7 +9,6 @@ const STATUS_CLASSES = {
 
 export default function ProposalCard({
   proposal,
-  isClassOccurrence = false,
   busy = false,
   onApply,
   onReject,
@@ -18,7 +17,7 @@ export default function ProposalCard({
   return (
     <div className="rounded-lg border border-border bg-secondary/50 p-3 text-sm">
       <p className="font-medium">
-        {proposalTitle(proposal.kind, proposal.payload, { isClassOccurrence })}
+        {proposalTitle(proposal.kind, proposal.payload)}
       </p>
       <p className="mt-0.5 text-muted">{proposal.summary}</p>
       {pending ? (

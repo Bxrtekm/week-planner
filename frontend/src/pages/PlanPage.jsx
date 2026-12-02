@@ -128,7 +128,7 @@ export default function PlanPage() {
       </div>
       <StatTiles stats={stats} />
       <div className="grid gap-6 lg:grid-cols-[1fr_2fr]">
-        <ChatCard onPlanChanged={refresh} events={[...events, ...currentWeekEvents]} />
+        <ChatCard onPlanChanged={refresh} />
         <CalendarCard
           view={view}
           anchor={anchor}

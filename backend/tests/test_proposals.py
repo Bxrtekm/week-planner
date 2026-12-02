@@ -179,6 +179,30 @@ def test_apply_delete_event_cancels_series_occurrence(db, class_occurrence):
     assert event.is_cancelled is True
 
 
+def test_delete_event_payload_marks_series_occurrence(db, class_occurrence):
+    event = db.scalars(select(Event).order_by(Event.start)).first()
+    proposal = _propose(db, "delete_event", event_id=event.id)
+    assert json.loads(proposal.payload)["series_id"] == event.series_id
+    assert apply_proposal(db, proposal).status == "applied"
+    db.refresh(event)
+    assert event.is_cancelled is True
+
+
+def test_delete_event_payload_has_no_series_for_plain_event(db):
+    plain = Event(
+        title="Spotkanie",
+        kind="meeting",
+        start=datetime(2026, 10, 5, 9),
+        end=datetime(2026, 10, 5, 10),
+    )
+    db.add(plain)
+    db.commit()
+    proposal = _propose(db, "delete_event", event_id=plain.id)
+    assert json.loads(proposal.payload).get("series_id") is None
+    assert apply_proposal(db, proposal).status == "applied"
+    assert db.get(Event, plain.id) is None
+
+
 def test_apply_twice_returns_409(client, db):
     proposal = _propose(db, "create_task", title="Zakupy", estimated_minutes=30)
     first = client.post(f"/api/proposals/{proposal.id}/apply")

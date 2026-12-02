@@ -5,10 +5,9 @@ import { streamChat } from '../lib/sse.js'
 import ProposalCard from './ProposalCard.jsx'
 import { Button, Card } from './ui.jsx'
 
-const GREETING =
-  'Cześć! Pomogę Ci z planem: mogę zaproponować nowe zadania, przesunąć terminy albo odwołać zajęcia. Zmiany wprowadzam dopiero po Twoim zatwierdzeniu.'
+const GREETING = 'Cześć! W czym pomóc przy planie na ten tydzień?'
 const NO_KEY =
-  'Asystent wymaga klucza Gemini. Dodaj go w pliku backend/.env i uruchom aplikację ponownie.'
+  'Brak klucza Gemini. Dodaj GEMINI_API_KEY w pliku backend/.env i uruchom aplikację ponownie.'
 const NO_CONNECTION = 'Brak połączenia z aplikacją'
 
 const BULLET = /^\s*[-*•]\s+/
@@ -66,7 +65,7 @@ function Bubble({ role, children }) {
 
 const errorText = (error) => (error instanceof TypeError ? NO_CONNECTION : error.message)
 
-export default function ChatCard({ onPlanChanged, events = [] }) {
+export default function ChatCard({ onPlanChanged }) {
   const [chat, setChat] = useState(null) // { configured, messages }
   const [loadError, setLoadError] = useState(null)
   const [streaming, setStreaming] = useState(false)
@@ -109,11 +108,6 @@ export default function ChatCard({ onPlanChanged, events = [] }) {
     const list = listRef.current
     if (list) list.scrollTop = list.scrollHeight
   }, [chat, liveText, pendingUser, streaming])
-
-  // Termin zajęć to wydarzenie z serii; backend nie oznacza tego w propozycji.
-  const seriesEventIds = new Set(
-    events.filter((event) => event.series_id != null).map((event) => event.id),
-  )
 
   const send = async () => {
     const content = input.trim()
@@ -249,9 +243,6 @@ export default function ChatCard({ onPlanChanged, events = [] }) {
                 <ProposalCard
                   key={proposal.id}
                   proposal={proposal}
-                  isClassOccurrence={
-                    proposal.kind === 'delete_event' && seriesEventIds.has(proposal.target_id)
-                  }
                   busy={anyBusy}
                   onApply={() => resolve(proposal, 'apply')}
                   onReject={() => resolve(proposal, 'reject')}
