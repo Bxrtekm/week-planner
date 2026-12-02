@@ -3,7 +3,6 @@ import { parseLocalDateTime, toLocalDateTimeString } from './dates.js'
 const TITLE_REQUIRED = 'Tytuł jest wymagany'
 const END_AFTER_START = 'Koniec musi być po początku'
 const ESTIMATE_POSITIVE = 'Szacowany czas musi być większy od zera'
-const END_OR_ESTIMATE = 'Podaj koniec albo szacowany czas'
 
 // Wartości pól datetime-local mają postać `YYYY-MM-DDTHH:MM`.
 const toInputValue = (value) => (value ? value.slice(0, 16) : '')
@@ -92,15 +91,12 @@ export function taskToForm(task) {
 export function validateTaskForm(form) {
   const errors = []
   if (form.title.trim() === '') errors.push(TITLE_REQUIRED)
-  const minutes = estimateMinutes(form)
-  if (minutes !== null && !(minutes > 0)) errors.push(ESTIMATE_POSITIVE)
-  if (form.scheduled_start) {
-    if (form.scheduled_end) {
-      const start = parseLocalDateTime(form.scheduled_start)
-      if (parseLocalDateTime(form.scheduled_end) <= start) errors.push(END_AFTER_START)
-    } else if (!(minutes > 0)) {
-      errors.push(END_OR_ESTIMATE)
-    }
+  // Szacowany czas jest wymagany (API przyjmuje tylko liczbę > 0); z niego liczony
+  // jest też pusty koniec zaplanowania.
+  if (!(estimateMinutes(form) > 0)) errors.push(ESTIMATE_POSITIVE)
+  if (form.scheduled_start && form.scheduled_end) {
+    const start = parseLocalDateTime(form.scheduled_start)
+    if (parseLocalDateTime(form.scheduled_end) <= start) errors.push(END_AFTER_START)
   }
   return errors
 }

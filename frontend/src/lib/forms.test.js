@@ -20,7 +20,7 @@ const taskForm = (over) => ({
   description: '',
   deadline: '',
   priority: 'medium',
-  estimated_minutes: '',
+  estimated_minutes: '30',
   status: 'todo',
   scheduled_start: '',
   scheduled_end: '',
@@ -68,8 +68,25 @@ describe('validateTaskForm', () => {
       'Szacowany czas musi być większy od zera',
     )
   })
-  it('pusty szacowany czas jest poprawny', () => {
+  it('wymaga szacowanego czasu', () => {
+    expect(validateTaskForm(taskForm({ estimated_minutes: '' }))).toEqual([
+      'Szacowany czas musi być większy od zera',
+    ])
+    expect(validateTaskForm(taskForm({ estimated_minutes: null }))).toEqual([
+      'Szacowany czas musi być większy od zera',
+    ])
+  })
+  it('odrzuca ujemny szacowany czas', () => {
+    expect(validateTaskForm(taskForm({ estimated_minutes: '-15' }))).toEqual([
+      'Szacowany czas musi być większy od zera',
+    ])
+  })
+  it('akceptuje dodatni szacowany czas', () => {
     expect(validateTaskForm(taskForm())).toEqual([])
+  })
+  it('bez końca zaplanowania zgłasza tylko brak szacowanego czasu', () => {
+    const form = taskForm({ estimated_minutes: '', scheduled_start: '2026-11-18T14:00' })
+    expect(validateTaskForm(form)).toEqual(['Szacowany czas musi być większy od zera'])
   })
   it('wymaga końca po początku zaplanowania', () => {
     const errors = validateTaskForm(
@@ -102,7 +119,7 @@ describe('taskFormToPayload', () => {
     const payload = taskFormToPayload(taskForm())
     expect(payload.scheduled_start).toBeNull()
     expect(payload.scheduled_end).toBeNull()
-    expect(payload.estimated_minutes).toBeNull()
+    expect(payload.estimated_minutes).toBe(30)
     expect(payload.deadline).toBeNull()
   })
 })
