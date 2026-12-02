@@ -13,7 +13,7 @@ Desktopowy planer tygodnia dla studentów z asystentem AI (Electron + React + Fa
 
 - Uruchomienie aplikacji: `npm run dev` (katalog główny)
 - Backend (w `backend/`, z aktywnym `.venv`): `pytest`, `black --check app tests`, `flake8 app tests`
-- Frontend (katalog główny): `npm run lint`, `npm run build`
+- Frontend (katalog główny): `npm test`, `npm run lint`, `npm run build`
 - Zależności Pythona: edytuj `backend/requirements.in`, potem `pip-compile`
 
 ## Twarde zasady

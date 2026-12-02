@@ -98,7 +98,7 @@ week-planner/
 ├── electron/     # launcher: main.js (okno), backend.js (start i zamykanie backendu)
 ├── docs/         # plan realizacji, dokumenty projektowe
 ├── .github/      # CI, szablony PR i issue
-└── package.json  # npm workspaces i skrypty dev / lint / build
+└── package.json  # npm workspaces i skrypty dev / test / lint / build
 ```
 
 ## Testy i lint
@@ -118,6 +118,7 @@ wtedy użyj cmd, Git Bash albo wywołuj narzędzia przez `.venv\Scripts\python -
 Frontend (w katalogu głównym):
 
 ```bash
+npm test
 npm run lint
 npm run build
 ```
