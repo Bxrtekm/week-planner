@@ -1,0 +1,42 @@
+import { Card } from '../ui.jsx'
+import { formatDate, nextWeekLabel } from '../../lib/timetable.js'
+
+const TILE_CLASSES = {
+  A: 'border-blue-300 bg-blue-100 text-blue-900',
+  B: 'border-teal-300 bg-teal-100 text-teal-900',
+  off: 'border-gray-300 bg-gray-100 text-gray-500',
+}
+const TILE_NAMES = { A: 'A', B: 'B', off: 'wolny' }
+
+export default function WeeksSection({ weeks, disabled, onChange, error }) {
+  return (
+    <Card className={disabled ? 'opacity-50' : ''}>
+      <h2 className="mb-1 text-lg font-semibold">2. Tygodnie A/B</h2>
+      <p className="mb-3 text-sm text-muted">
+        Kliknij kafelek, aby przełączyć tydzień: A, B, wolny.
+      </p>
+      {disabled ? (
+        <p className="text-sm text-muted">Najpierw zapisz semestr.</p>
+      ) : (
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-6 lg:grid-cols-8">
+          {weeks.map((week) => (
+            <button
+              key={week.week_start}
+              type="button"
+              onClick={() => onChange(week.week_start, nextWeekLabel(week.label))}
+              className={`rounded-lg border px-2 py-2 text-center text-sm transition hover:opacity-80 ${TILE_CLASSES[week.label]}`}
+            >
+              <span className="block text-base font-semibold">{TILE_NAMES[week.label]}</span>
+              <span className="block text-xs">{formatDate(week.week_start).slice(0, 5)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="mt-3 text-sm text-red-600">
+          {error}
+        </p>
+      )}
+    </Card>
+  )
+}
