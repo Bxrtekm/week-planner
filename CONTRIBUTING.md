@@ -134,7 +134,7 @@ Nowy kod backendu ma testy w `backend/tests/`.
 - **Wszystkie endpointy backendu są pod `/api`**, np. `/api/health`, `/api/tasks`.
 - **Frontend woła wyłącznie względne ścieżki `/api/...`** przez funkcje z `frontend/src/lib/api.js`,
   nigdy pełny adres z portem.
-- **Sekrety** (np. `OPENAI_API_KEY`) trzymamy tylko w `backend/.env`, który nie trafia do repozytorium.
+- **Sekrety** (np. `GEMINI_API_KEY`) trzymamy tylko w `backend/.env`, który nie trafia do repozytorium.
   Ustawienia backendu czytamy przez `backend/app/config.py`.
 - To aplikacja desktopowa dla jednego użytkownika: bez logowania, kont i `user_id`.
 - Identyfikatory w kodzie po angielsku; teksty w interfejsie, dokumentacja, issues i commity po polsku.

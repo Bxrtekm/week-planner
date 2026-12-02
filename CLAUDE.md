@@ -20,7 +20,7 @@ Desktopowy planer tygodnia dla studentów z asystentem AI (Electron + React + Fa
 
 - Wszystkie endpointy pod `/api`. Frontend woła tylko względne `/api/...`.
 - Aplikacja desktopowa dla jednego użytkownika: bez logowania, kont, JWT, CORS i `user_id`.
-- Sekrety tylko w `backend/.env` (poza repo). Klucz OpenAI nigdy nie trafia do frontendu.
+- Sekrety tylko w `backend/.env` (poza repo). Klucz Gemini nigdy nie trafia do frontendu.
 - Port backendu: zmienna `BACKEND_PORT` (domyślnie 8000), host `127.0.0.1`.
 - Menedżer pakietów JS: wyłącznie npm (workspaces `frontend`, `electron`).
 - black + flake8, `max-line-length = 88`. Linter JS: oxlint.

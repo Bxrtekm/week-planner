@@ -28,7 +28,7 @@ Projekt powstaje w 5 tygodni (od 9.11.2026). Harmonogram i zadania są w
 | Aplikacja desktopowa | Electron 45 (okno aplikacji, uruchamianie backendu) |
 | Backend / API | Python 3.11, FastAPI |
 | Baza danych | SQLite (lokalnie) |
-| Asystent AI | OpenAI API, function calling |
+| Asystent AI | Google Gemini API (darmowy plan), wywoływanie narzędzi |
 | Narzędzia | npm workspaces, pip-tools, pytest, black, flake8, oxlint, GitHub Actions; docelowo PyInstaller i electron-builder |
 
 ## Wymagania
@@ -72,7 +72,18 @@ cd ..
 Instalacja przez `python` z `.venv` nie wymaga aktywowania środowiska, więc działa także wtedy,
 gdy PowerShell blokuje skrypty. Na Ubuntu/Debianie może być potrzebny pakiet `python3.11-venv`.
 
-Klucz OpenAI (`OPENAI_API_KEY` w `backend/.env`) będzie potrzebny dopiero od Tygodnia 3.
+#### Klucz Gemini
+
+Asystent AI korzysta z Google Gemini. Wygeneruj darmowy klucz w
+[Google AI Studio](https://aistudio.google.com/apikey) i wpisz go jako `GEMINI_API_KEY`
+w `backend/.env`. Opcjonalnie `GEMINI_MODEL` zmienia model (domyślnie `gemini-3.5-flash-lite`).
+Klucz trafia wyłącznie do backendu i nigdy do frontendu.
+
+#### Prywatność
+
+W darmowym planie Gemini wysyłane treści (wiadomości czatu, plan tygodnia, zdjęcia planu
+zajęć) mogą być używane przez Google do ulepszania produktów, w płatnym planie nie. Zmiana
+klucza na płatny nie wymaga żadnych zmian w kodzie.
 
 ### 3. Uruchomienie
 
