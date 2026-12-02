@@ -8,6 +8,7 @@ import ClassFormModal from './ClassFormModal.jsx'
 export default function ClassesSection({
   classes,
   disabled,
+  pending,
   onCreate,
   onUpdate,
   onDelete,
@@ -60,7 +61,7 @@ export default function ClassesSection({
                     <Button variant="ghost" onClick={() => setEditing(item)}>
                       Edytuj
                     </Button>
-                    <Button variant="ghost" onClick={() => setToDelete(item)}>
+                    <Button variant="ghost" disabled={pending} onClick={() => setToDelete(item)}>
                       Usuń
                     </Button>
                   </td>

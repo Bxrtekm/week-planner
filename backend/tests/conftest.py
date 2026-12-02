@@ -54,4 +54,5 @@ def class_occurrence(db):
     db.commit()
     sync_week_labels(db, semester)
     regenerate_occurrences(db)
+    db.commit()
     return semester, series

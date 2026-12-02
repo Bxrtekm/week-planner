@@ -112,6 +112,7 @@ export default function TimetablePage() {
       <WeeksSection
         weeks={weeks}
         disabled={noSemester}
+        pending={pending}
         error={errors.weeks}
         onChange={(weekStart, label) =>
           mutate('weeks', () => apiPatch(`/semester/weeks/${weekStart}`, { label }))
@@ -121,6 +122,7 @@ export default function TimetablePage() {
         semester={semester}
         exceptions={exceptions}
         disabled={noSemester}
+        pending={pending}
         error={errors.exceptions}
         onCreate={(body) =>
           mutate('exceptions', () => apiPost('/semester/exceptions', body), { rethrow: true })
@@ -132,6 +134,7 @@ export default function TimetablePage() {
       <ClassesSection
         classes={classes}
         disabled={noSemester}
+        pending={pending}
         error={errors.classes}
         onCreate={(body) =>
           mutate('classes', () => apiPost('/semester/classes', body), { rethrow: true })

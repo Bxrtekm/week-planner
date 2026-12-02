@@ -7,6 +7,7 @@ export default function ExceptionsSection({
   semester,
   exceptions,
   disabled,
+  pending,
   onCreate,
   onDelete,
   error,
@@ -36,7 +37,7 @@ export default function ExceptionsSection({
                 {describeException(exc)}
                 {exc.note && <span className="text-muted">{` (${exc.note})`}</span>}
               </span>
-              <Button variant="ghost" onClick={() => setToDelete(exc)}>
+              <Button variant="ghost" disabled={pending} onClick={() => setToDelete(exc)}>
                 Usuń
               </Button>
             </li>

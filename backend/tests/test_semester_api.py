@@ -1,3 +1,12 @@
+import threading
+from collections import Counter
+
+import pytest
+from sqlalchemy import event as sa_event
+
+from app import database
+from app.models import Event
+
 SEMESTER = {"name": "Zimowy", "start_date": "2026-10-01", "end_date": "2026-10-25"}
 CLASS = {
     "subject": "Algebra",
@@ -145,3 +154,78 @@ def test_patch_class_series_validates_times(client):
     assert response.status_code == 200
     assert response.json()["item"]["room"] == "204"
     assert response.json()["occurrences"] == 4
+
+
+def _class_pairs(client):
+    events = client.get(
+        "/api/events", params={"start": "2026-10-01", "end": "2026-10-25"}
+    ).json()
+    return Counter(
+        (e["series_id"], e["occurrence_date"]) for e in events if e["series_id"]
+    )
+
+
+def test_concurrent_week_changes_keep_one_event_per_occurrence(client):
+    """Dwa równoczesne PATCH-e tygodni (np. szybkie klikanie kafelków).
+
+    Słuchacz `before_flush` zatrzymuje regenerację tuż przed zapisem usunięć
+    terminów, aż druga dojdzie do tego samego miejsca. Bez serializacji obie
+    czytają te same stare terminy i obie wstawiają ich komplet od nowa.
+    """
+    series_id = _setup(client)["item"]["id"]
+    barrier = threading.Barrier(2, timeout=1)
+
+    def wait_for_other_request(session, flush_context, instances):
+        if any(isinstance(obj, Event) for obj in session.deleted):
+            try:
+                barrier.wait()
+            except threading.BrokenBarrierError:
+                pass  # druga regeneracja czeka na swoją kolej, tak ma być
+
+    statuses = []
+
+    def switch_off(week_start):
+        response = client.patch(
+            f"/api/semester/weeks/{week_start}", json={"label": "off"}
+        )
+        statuses.append(response.status_code)
+
+    sa_event.listen(database.SessionLocal, "before_flush", wait_for_other_request)
+    try:
+        threads = [
+            threading.Thread(target=switch_off, args=(week_start,))
+            for week_start in ("2026-10-05", "2026-10-12")
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+    finally:
+        sa_event.remove(database.SessionLocal, "before_flush", wait_for_other_request)
+
+    assert statuses == [200, 200]
+    assert _class_pairs(client) == {
+        (series_id, "2026-10-01"): 1,
+        (series_id, "2026-10-22"): 1,
+    }
+
+
+def test_failed_regeneration_does_not_save_week_label(client, monkeypatch):
+    series_id = _setup(client)["item"]["id"]
+
+    def broken_generator(*args, **kwargs):
+        raise RuntimeError("awaria regeneracji")
+
+    monkeypatch.setattr(
+        "app.services.regeneration.generate_occurrences", broken_generator
+    )
+    with pytest.raises(RuntimeError):
+        client.patch("/api/semester/weeks/2026-10-05", json={"label": "off"})
+    monkeypatch.undo()
+
+    weeks = {
+        w["week_start"]: w["label"] for w in client.get("/api/semester/weeks").json()
+    }
+    assert weeks["2026-10-05"] == "B"
+    assert sum(_class_pairs(client).values()) == 4
+    assert (series_id, "2026-10-08") in _class_pairs(client)
