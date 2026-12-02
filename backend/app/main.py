@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app import config, database
-from app.routers import events, health, semester, tasks
+from app.routers import events, health, proposals, semester, tasks
 
 
 @asynccontextmanager
@@ -19,3 +19,4 @@ app.include_router(health.router, prefix="/api")
 app.include_router(tasks.router, prefix="/api")
 app.include_router(events.router, prefix="/api")
 app.include_router(semester.router, prefix="/api")
+app.include_router(proposals.router, prefix="/api")

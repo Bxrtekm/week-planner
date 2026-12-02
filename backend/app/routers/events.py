@@ -6,8 +6,8 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import Event
-from app.schemas import merge_patch
 from app.schemas.events import EventCreate, EventRead, EventUpdate
+from app.services import plan_changes
 
 router = APIRouter(prefix="/events", tags=["events"])
 
@@ -37,8 +37,7 @@ def list_events(start: date, end: date, db: Session = Depends(get_db)):
 
 @router.post("", response_model=EventRead, status_code=201)
 def create_event(payload: EventCreate, db: Session = Depends(get_db)):
-    event = Event(**payload.model_dump())
-    db.add(event)
+    event = plan_changes.create_event(db, payload)
     db.commit()
     return event
 
@@ -46,27 +45,13 @@ def create_event(payload: EventCreate, db: Session = Depends(get_db)):
 @router.patch("/{event_id}", response_model=EventRead)
 def update_event(event_id: int, payload: EventUpdate, db: Session = Depends(get_db)):
     event = _get_or_404(db, event_id)
-    stored = EventRead.model_validate(event)
-    merged = merge_patch(EventCreate, stored, payload)
-    changed = merged.model_dump() != stored.model_dump(
-        include=set(EventCreate.model_fields)
-    )
-    for field, value in merged.model_dump().items():
-        setattr(event, field, value)
-    # Termin z reguły odłącza się tylko przy faktycznej zmianie; „Zapisz” bez zmian
-    # zostawia go pod regułą (np. zmiana sali w zajęciach nadal go obejmie).
-    if event.series_id is not None and changed:
-        event.is_detached = True
+    plan_changes.update_event(db, event, payload)
     db.commit()
     return event
 
 
 @router.delete("/{event_id}", status_code=204)
 def delete_event(event_id: int, db: Session = Depends(get_db)):
-    event = _get_or_404(db, event_id)
-    if event.series_id is not None:
-        event.is_cancelled = True
-    else:
-        db.delete(event)
+    plan_changes.delete_event(db, _get_or_404(db, event_id))
     db.commit()
     return Response(status_code=204)
