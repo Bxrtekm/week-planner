@@ -162,7 +162,7 @@ _FIELD_NAMES = {
     "weekday": "dzień tygodnia",
     "start_time": "początek",
     "end_time": "koniec",
-    "weeks": "tygodnie",
+    "weeks": "tygodnie A/B",
     "room": "sala",
     "lecturer": "prowadzący",
     "date": "data",
@@ -172,7 +172,30 @@ _FIELD_NAMES = {
     "note": "opis",
     "week_start": "tydzień",
     "label": "oznaczenie",
+    "semester": "semestr",
+    "name": "nazwa",
+    "start_date": "data początku",
+    "end_date": "data końca",
+    "week_labels": "tygodnie",
+    "exceptions": "wyjątki",
+    "classes": "zajęcia",
 }
+
+
+def _field_path(loc: tuple) -> str:
+    """Ścieżka pola po polsku: `("classes", 0, "form")` -> "zajęcia, pozycja 1, forma".
+
+    Segmenty spoza słownika (np. techniczne oznaczenia typów) są pomijane, żeby
+    komunikat nie mieszał języków.
+    """
+    parts = []
+    for part in loc:
+        if isinstance(part, int):
+            parts.append(f"pozycja {part + 1}")
+        elif part in _FIELD_NAMES:
+            parts.append(_FIELD_NAMES[part])
+    return ", ".join(parts)
+
 
 _CLASS_FIELDS = (
     "subject",
@@ -283,10 +306,9 @@ def merge_classes(week_a: list[dict], week_b: list[dict] | None) -> list[dict]:
 def _describe(error: ValidationError) -> str:
     messages = []
     for item in error.errors():
-        fields = [str(part) for part in item.get("loc", ()) if part != "body"]
-        field = ".".join(_FIELD_NAMES.get(part, part) for part in fields)
+        field = _field_path(item.get("loc", ()))
         if item.get("type") == "missing" or (
-            "input" in item and item["input"] is None and fields
+            "input" in item and item["input"] is None and item.get("loc")
         ):
             text = "brak wartości"
         elif item.get("type") == "value_error":

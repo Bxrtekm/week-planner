@@ -303,13 +303,52 @@ def test_apply_import_requires_semester_dates(client, db):
     # Szkic z odczytu nie ma dat semestru (brak zdjęcia kalendarza).
     response = client.post(url)
     assert response.status_code == 422
-    assert "semester" in response.json()["detail"]
+    detail = response.json()["detail"]
+    assert "semestr, data początku — brak wartości" in detail
+    assert "semestr, data końca — brak wartości" in detail
     draft = dict(imported["draft"])
     draft["semester"] = {"name": "Zimowy", "start_date": "2026-10-05", "end_date": None}
-    assert client.post(url, json={"payload": draft}).status_code == 422
+    response = client.post(url, json={"payload": draft})
+    assert response.status_code == 422
+    assert "semestr, data końca — brak wartości" in response.json()["detail"]
     draft["semester"]["end_date"] = "2026-10-18"
-    draft["classes"] = [_class("Algebra", form="warsztaty")]
-    assert client.post(url, json={"payload": draft}).status_code == 422
+    draft["classes"] = [_class("Algebra"), _class("Fizyka", form="warsztaty")]
+    response = client.post(url, json={"payload": draft})
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert "zajęcia, pozycja 2, forma — nieprawidłowa wartość" in detail
+    for english in ("semester", "start_date", "classes", "form —", "."):
+        assert english not in detail.removeprefix("Nieprawidłowy szkic")
     db.expire_all()
     assert db.get(Proposal, imported["proposal_id"]).status == "pending"
     assert _count(db, ClassSeries) == 0
+
+
+def test_import_treats_empty_optional_files_as_absent(client):
+    model = FakeVisionModel(_raw([_class("Algebra")]))
+    files = {
+        "week_a": ("a.png", PNG, "image/png"),
+        "week_b": ("", b"", "application/octet-stream"),
+        "calendar": ("pusty.png", b"", "image/png"),
+    }
+    response = _post(client, model, files)
+    assert response.status_code == 201
+    assert model.calls[0]["images"] == [(PNG, "image/png")]
+    assert "tygodnia B" not in model.calls[0]["prompt"].split("Zasady:")[0]
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"week_a": ("", b"", "application/octet-stream")},
+        {"week_a": ("a.png", b"", "image/png")},
+        {"week_b": ("b.png", PNG, "image/png")},
+    ],
+)
+def test_import_requires_week_a(client, db, files):
+    model = FakeVisionModel(_raw([_class("Algebra")]))
+    response = _post(client, model, files)
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Dodaj zdjęcie planu tygodnia A"
+    assert model.calls == []
+    assert _count(db, Proposal) == 0
