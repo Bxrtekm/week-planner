@@ -1,0 +1,361 @@
+"""Propozycje zmian planu proponowane przez asystenta.
+
+Nic nie zmienia planu użytkownika poza `apply_proposal`. `build_proposal` zamienia
+dowolnie złe dane od modelu na `ProposalError` z polskim komunikatem.
+"""
+
+import json
+from datetime import datetime
+from typing import Any
+
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
+from sqlalchemy import update
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from app.models import Event, Proposal, Task
+from app.schemas import merge_patch
+from app.schemas.events import EventCreate, EventRead, EventUpdate
+from app.schemas.tasks import TaskCreate, TaskRead, TaskUpdate
+from app.services import plan_changes
+
+ALREADY_RESOLVED = "Ta propozycja została już rozpatrzona"
+
+_DAYS = ("pon", "wt", "śr", "czw", "pt", "sob", "nd")
+_PRIORITIES = {"low": "niski", "medium": "średni", "high": "wysoki"}
+
+# Polskie nazwy pól do podsumowania zmiany; pola o tej samej nazwie łączą się w jedno.
+_FIELD_LABELS = {
+    "title": "tytuł",
+    "description": "opis",
+    "deadline": "termin",
+    "priority": "priorytet",
+    "estimated_minutes": "szacowany czas",
+    "status": "status",
+    "scheduled_start": "planowanie",
+    "scheduled_end": "planowanie",
+    "location": "miejsce",
+    "start": "czas",
+    "end": "czas",
+    "kind": "rodzaj",
+}
+
+
+class ProposalError(Exception):
+    """Błąd propozycji; `str(e)` to komunikat po polsku."""
+
+
+class ProposalConflict(ProposalError):
+    """Propozycja została już rozpatrzona (HTTP 409)."""
+
+
+# --- formatowanie -----------------------------------------------------------
+
+
+def _as_dt(value: Any) -> datetime:
+    return value if isinstance(value, datetime) else datetime.fromisoformat(value)
+
+
+def _day(value: datetime) -> str:
+    return f"{_DAYS[value.weekday()]} {value.day}.{value.month}"
+
+
+def _moment(value: datetime) -> str:
+    return f"{_day(value)} {value:%H:%M}"
+
+
+def _range(start: datetime, end: datetime) -> str:
+    if start.date() == end.date():
+        return f"{_day(start)}, {start:%H:%M}–{end:%H:%M}"
+    return f"{_day(start)}, {start:%H:%M}–{_moment(end)}"
+
+
+def _task_time(values: dict) -> str | None:
+    start, end = values.get("scheduled_start"), values.get("scheduled_end")
+    if start is not None and end is not None:
+        return _range(_as_dt(start), _as_dt(end))
+    if values.get("deadline") is not None:
+        return f"termin {_moment(_as_dt(values['deadline']))}"
+    return None
+
+
+def _task_values(task: Task) -> dict:
+    return {
+        "scheduled_start": task.scheduled_start,
+        "scheduled_end": task.scheduled_end,
+        "deadline": task.deadline,
+    }
+
+
+def _changed_fields(payload: dict) -> str:
+    labels: list[str] = []
+    for field in payload:
+        label = _FIELD_LABELS.get(field, field)
+        if label not in labels:
+            labels.append(label)
+    return ", ".join(labels)
+
+
+def summarize(kind: str, payload: dict, target: Task | Event | None) -> str:
+    """Jednowierszowy opis propozycji dla użytkownika."""
+    if kind == "create_task":
+        parts = [payload["title"]]
+        when = _task_time(payload)
+        if when:
+            parts.append(when)
+        if payload.get("scheduled_start") is not None:
+            parts.append(_PRIORITIES[payload.get("priority", "medium")])
+        else:
+            parts.append(f"{payload['estimated_minutes']} min")
+        return " · ".join(parts)
+    if kind == "create_event":
+        start, end = _as_dt(payload["start"]), _as_dt(payload["end"])
+        return f"{payload['title']} · {_range(start, end)}"
+    if target is None:
+        raise ProposalError("Brak obiektu, którego dotyczy propozycja")
+    if kind == "delete_task":
+        when = _task_time(_task_values(target))
+        return f"{target.title} · {when}" if when else target.title
+    if kind == "delete_event":
+        return f"{target.title} · {_range(target.start, target.end)}"
+    if kind == "update_task":
+        old, new = target.scheduled_start, payload.get("scheduled_start")
+        if old is not None and new is not None and _as_dt(new) != old:
+            return f"{target.title}: {_moment(old)} → {_moment(_as_dt(new))}"
+        return f"{target.title}: {_changed_fields(payload)}"
+    if kind == "update_event":
+        new = payload.get("start")
+        if new is not None and _as_dt(new) != target.start:
+            return f"{target.title}: {_moment(target.start)} → {_moment(_as_dt(new))}"
+        return f"{target.title}: {_changed_fields(payload)}"
+    raise ProposalError(f"Nieznany rodzaj propozycji: {kind}")
+
+
+# --- walidacja --------------------------------------------------------------
+
+
+def _describe_errors(errors: list) -> str:
+    messages = []
+    for item in errors:
+        field = ".".join(str(part) for part in item.get("loc", ()) if part != "body")
+        if item.get("type") == "missing":
+            text = "pole jest wymagane"
+        elif item.get("type") == "value_error":
+            text = str(item.get("msg", "")).removeprefix("Value error, ")
+        else:
+            text = "nieprawidłowa wartość"
+        messages.append(f"{field}: {text}" if field else text)
+    return "; ".join(messages) or "nieprawidłowe dane"
+
+
+def _validation_message(error: ValidationError | RequestValidationError) -> str:
+    return f"Nieprawidłowe dane propozycji ({_describe_errors(error.errors())})"
+
+
+def _check_fields(args: dict, schema) -> None:
+    unknown = sorted(set(args) - set(schema.model_fields))
+    if unknown:
+        raise ProposalError(f"Nieznane pola: {', '.join(unknown)}")
+
+
+def _target_id(args: dict, key: str) -> int:
+    value = args.get(key)
+    if isinstance(value, bool) or not isinstance(value, int) or not (0 < value < 2**63):
+        raise ProposalError(f"Podaj poprawny numer w polu {key}")
+    return value
+
+
+def _find_task(db: Session, task_id: int | None) -> Task:
+    task = db.get(Task, task_id) if task_id is not None else None
+    if task is None:
+        raise ProposalError(f"Zadanie o numerze {task_id} nie istnieje")
+    return task
+
+
+def _find_event(db: Session, event_id: int | None) -> Event:
+    event = db.get(Event, event_id) if event_id is not None else None
+    if event is None or event.is_cancelled:
+        raise ProposalError(f"Wydarzenie o numerze {event_id} nie istnieje")
+    return event
+
+
+def _real_changes(fields: dict, schema, target) -> Any:
+    """Patch bez pól równych bieżącym wartościom celu; pusty -> błąd."""
+    patch = schema.model_validate(fields)
+    same = [
+        f for f in patch.model_fields_set if getattr(patch, f) == getattr(target, f)
+    ]
+    remaining = {f: v for f, v in fields.items() if f not in same}
+    if not remaining:
+        raise ProposalError("Ta zmiana niczego nie zmienia")
+    return schema.model_validate(remaining)
+
+
+def _build(db: Session, kind: str, args: Any) -> tuple[dict, int | None, str]:
+    if not isinstance(args, dict):
+        raise ProposalError("Argumenty propozycji muszą być obiektem")
+    if kind == "create_task":
+        _check_fields(args, TaskCreate)
+        payload = TaskCreate.model_validate(args).model_dump(mode="json")
+        return payload, None, summarize(kind, payload, None)
+    if kind == "create_event":
+        _check_fields(args, EventCreate)
+        payload = EventCreate.model_validate(args).model_dump(mode="json")
+        return payload, None, summarize(kind, payload, None)
+    if kind == "delete_task":
+        task = _find_task(db, _target_id(args, "task_id"))
+        return {}, task.id, summarize(kind, {}, task)
+    if kind == "delete_event":
+        event = _find_event(db, _target_id(args, "event_id"))
+        # `series_id` oznacza termin zajęć (usunięcie to jego odwołanie); apply
+        # go ignoruje, służy tylko do wyświetlenia propozycji.
+        payload = {"series_id": event.series_id} if event.series_id else {}
+        return payload, event.id, summarize(kind, {}, event)
+    if kind == "update_task":
+        task = _find_task(db, _target_id(args, "task_id"))
+        fields = {k: v for k, v in args.items() if k != "task_id"}
+        _check_fields(fields, TaskUpdate)
+        if not fields:
+            raise ProposalError("Nie podano żadnych zmian")
+        patch = _real_changes(fields, TaskUpdate, task)
+        merge_patch(TaskCreate, TaskRead.model_validate(task), patch)
+        payload = patch.model_dump(exclude_unset=True, mode="json")
+        return payload, task.id, summarize(kind, payload, task)
+    if kind == "update_event":
+        event = _find_event(db, _target_id(args, "event_id"))
+        fields = {k: v for k, v in args.items() if k != "event_id"}
+        _check_fields(fields, EventUpdate)
+        if not fields:
+            raise ProposalError("Nie podano żadnych zmian")
+        patch = _real_changes(fields, EventUpdate, event)
+        merge_patch(EventCreate, EventRead.model_validate(event), patch)
+        payload = patch.model_dump(exclude_unset=True, mode="json")
+        return payload, event.id, summarize(kind, payload, event)
+    raise ProposalError(f"Nieznany rodzaj propozycji: {kind}")
+
+
+def build_proposal(db: Session, kind: str, args: Any) -> tuple[dict, int | None, str]:
+    """Waliduje propozycję i zwraca `(payload, target_id, summary)`.
+
+    Każdy błąd danych od modelu kończy się `ProposalError`.
+    """
+    try:
+        return _build(db, kind, args)
+    except ProposalError:
+        raise
+    except (ValidationError, RequestValidationError) as e:
+        raise ProposalError(_validation_message(e)) from e
+    except (TypeError, ValueError, KeyError, ArithmeticError) as e:
+        raise ProposalError("Nieprawidłowe dane propozycji") from e
+
+
+# --- cykl życia -------------------------------------------------------------
+
+
+def create_proposal(
+    db: Session,
+    *,
+    conversation_id: int | None,
+    message_id: int | None,
+    kind: str,
+    args: Any,
+) -> Proposal:
+    """Zapisuje propozycję `pending` (commit); plan użytkownika się nie zmienia."""
+    payload, target_id, summary = build_proposal(db, kind, args)
+    proposal = Proposal(
+        conversation_id=conversation_id,
+        message_id=message_id,
+        kind=kind,
+        target_id=target_id,
+        payload=json.dumps(payload, ensure_ascii=False),
+        summary=summary,
+        status="pending",
+    )
+    db.add(proposal)
+    db.commit()
+    return proposal
+
+
+def _claim(db: Session, proposal: Proposal, status: str) -> None:
+    """Atomowo przejmuje propozycję `pending` w bieżącej transakcji.
+
+    `UPDATE … WHERE status='pending'` zajmuje blokadę zapisu, więc równoległe
+    zatwierdzenie czeka na commit i widzi rowcount 0 (409) zamiast wykonać zmianę
+    drugi raz. Wycofanie transakcji przywraca `pending`.
+    """
+    result = db.execute(
+        update(Proposal)
+        .where(Proposal.id == proposal.id, Proposal.status == "pending")
+        .values(status=status, error=None, resolved_at=datetime.now())
+    )
+    if result.rowcount != 1:
+        db.rollback()
+        db.refresh(proposal)
+        raise ProposalConflict(ALREADY_RESOLVED)
+    db.refresh(proposal)
+
+
+def _execute(db: Session, proposal: Proposal) -> None:
+    """Wykonuje zmianę na aktualnym stanie (flush, bez commitu)."""
+    kind, payload = proposal.kind, json.loads(proposal.payload)
+    if kind == "create_task":
+        plan_changes.create_task(db, TaskCreate.model_validate(payload))
+    elif kind == "update_task":
+        task = _find_task(db, proposal.target_id)
+        plan_changes.update_task(db, task, TaskUpdate.model_validate(payload))
+    elif kind == "delete_task":
+        plan_changes.delete_task(db, _find_task(db, proposal.target_id))
+    elif kind == "create_event":
+        plan_changes.create_event(db, EventCreate.model_validate(payload))
+    elif kind == "update_event":
+        event = _find_event(db, proposal.target_id)
+        plan_changes.update_event(db, event, EventUpdate.model_validate(payload))
+    elif kind == "delete_event":
+        plan_changes.delete_event(db, _find_event(db, proposal.target_id))
+    else:
+        # Punkt rozszerzenia: tu trafi `import_timetable` (osobne zadanie).
+        raise ProposalError(f"Nieobsługiwany rodzaj propozycji: {kind}")
+
+
+def apply_proposal(
+    db: Session, proposal: Proposal, override_payload: dict | None = None
+) -> Proposal:
+    """Zatwierdza propozycję w jednej transakcji i robi commit.
+
+    Błąd w aktualnym stanie (np. usunięte zadanie) nie jest wyjątkiem: transakcja
+    jest wycofywana, a propozycja dostaje `status="failed"` i polski `error`.
+    Propozycja nie-`pending` -> `ProposalConflict`.
+    """
+    if proposal.status != "pending":
+        raise ProposalConflict(ALREADY_RESOLVED)
+    if override_payload is not None:
+        raise ProposalError(
+            "Poprawiona treść jest dozwolona tylko dla importu planu zajęć"
+        )
+    proposal_id = proposal.id
+    _claim(db, proposal, "applied")
+    try:
+        _execute(db, proposal)
+    except ProposalError as e:
+        error = str(e)
+    except (ValidationError, RequestValidationError) as e:
+        error = _validation_message(e)
+    except (SQLAlchemyError, ValueError, TypeError, ArithmeticError):
+        error = "Nie udało się zastosować zmiany"
+    else:
+        db.commit()
+        return proposal
+    db.rollback()
+    proposal = db.get(Proposal, proposal_id)
+    proposal.status = "failed"
+    proposal.error = error
+    proposal.resolved_at = datetime.now()
+    db.commit()
+    return proposal
+
+
+def reject_proposal(db: Session, proposal: Proposal) -> Proposal:
+    _claim(db, proposal, "rejected")
+    db.commit()
+    return proposal

@@ -1,9 +1,19 @@
-from typing import TypeVar
+from datetime import datetime
+from typing import Annotated, TypeVar
 
 from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel, ValidationError
+from pydantic import AfterValidator, BaseModel, ValidationError
 
 CreateSchema = TypeVar("CreateSchema", bound=BaseModel)
+
+
+def _reject_timezone(value: datetime) -> datetime:
+    if value.tzinfo is not None:
+        raise ValueError("Podaj datę i godzinę bez strefy czasowej")
+    return value
+
+
+LocalDateTime = Annotated[datetime, AfterValidator(_reject_timezone)]
 
 
 def merge_patch(

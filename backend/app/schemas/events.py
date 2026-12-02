@@ -1,7 +1,9 @@
-from datetime import date, datetime
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+
+from app.schemas import LocalDateTime
 
 EventKind = Literal["class", "exam", "meeting", "work", "other"]
 
@@ -10,8 +12,8 @@ class EventCreate(BaseModel):
     title: str
     description: str | None = None
     location: str | None = None
-    start: datetime
-    end: datetime
+    start: LocalDateTime
+    end: LocalDateTime
     kind: EventKind = "other"
 
     @field_validator("title")
@@ -35,8 +37,8 @@ class EventUpdate(BaseModel):
     title: str | None = None
     description: str | None = None
     location: str | None = None
-    start: datetime | None = None
-    end: datetime | None = None
+    start: LocalDateTime | None = None
+    end: LocalDateTime | None = None
     kind: EventKind | None = None
 
 

@@ -1,7 +1,8 @@
-from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+
+from app.schemas import LocalDateTime
 
 Priority = Literal["low", "medium", "high"]
 Status = Literal["todo", "done"]
@@ -10,12 +11,12 @@ Status = Literal["todo", "done"]
 class TaskCreate(BaseModel):
     title: str
     description: str | None = None
-    deadline: datetime | None = None
+    deadline: LocalDateTime | None = None
     priority: Priority = "medium"
     estimated_minutes: int
     status: Status = "todo"
-    scheduled_start: datetime | None = None
-    scheduled_end: datetime | None = None
+    scheduled_start: LocalDateTime | None = None
+    scheduled_end: LocalDateTime | None = None
 
     @field_validator("title")
     @classmethod
@@ -47,12 +48,12 @@ class TaskUpdate(BaseModel):
 
     title: str | None = None
     description: str | None = None
-    deadline: datetime | None = None
+    deadline: LocalDateTime | None = None
     priority: Priority | None = None
     estimated_minutes: int | None = None
     status: Status | None = None
-    scheduled_start: datetime | None = None
-    scheduled_end: datetime | None = None
+    scheduled_start: LocalDateTime | None = None
+    scheduled_end: LocalDateTime | None = None
 
 
 class TaskRead(TaskCreate):

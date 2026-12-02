@@ -13,13 +13,25 @@ def reload_config(monkeypatch):
     importlib.reload(config)
 
 
-def test_openai_api_key_is_read_from_environment(monkeypatch, reload_config):
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+def test_gemini_api_key_is_read_from_environment(monkeypatch, reload_config):
+    monkeypatch.setenv("GEMINI_API_KEY", "g-test")
     reload_config()
-    assert config.OPENAI_API_KEY == "sk-test"
+    assert config.GEMINI_API_KEY == "g-test"
 
 
-def test_empty_openai_api_key_is_treated_as_missing(monkeypatch, reload_config):
-    monkeypatch.setenv("OPENAI_API_KEY", "")
+def test_empty_gemini_api_key_is_treated_as_missing(monkeypatch, reload_config):
+    monkeypatch.setenv("GEMINI_API_KEY", "")
     reload_config()
-    assert config.OPENAI_API_KEY is None
+    assert config.GEMINI_API_KEY is None
+
+
+def test_gemini_model_defaults_to_flash_lite(monkeypatch, reload_config):
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    reload_config()
+    assert config.GEMINI_MODEL == "gemini-3.5-flash-lite"
+
+
+def test_gemini_model_can_be_overridden(monkeypatch, reload_config):
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.6-flash")
+    reload_config()
+    assert config.GEMINI_MODEL == "gemini-3.6-flash"

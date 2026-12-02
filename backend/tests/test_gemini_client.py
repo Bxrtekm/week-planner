@@ -1,0 +1,154 @@
+"""Klient Gemini bez sieci: konwersja wiadomości, odczyt strumienia, błędy."""
+
+from types import SimpleNamespace
+
+import pytest
+from google.genai import errors, types
+
+from app import config
+from app.services import gemini_client
+from app.services.gemini_client import GeminiChatModel, get_chat_model
+from app.services.llm import (
+    ModelNotConfigured,
+    ModelRateLimited,
+    ModelUnavailable,
+    TextDelta,
+    ToolCall,
+    ToolSpec,
+)
+
+SPEC = ToolSpec(
+    "list_tasks",
+    "Lista zadań",
+    {"type": "object", "properties": {"status": {"type": "string"}}},
+)
+
+
+def _fake_client(monkeypatch, chunks_or_error):
+    """Podstawia `genai.Client`; zwraca listę argumentów kolejnych zapytań."""
+    requests = []
+
+    def generate_content_stream(**kwargs):
+        requests.append(kwargs)
+        if isinstance(chunks_or_error, Exception):
+            raise chunks_or_error
+        yield from chunks_or_error
+
+    client = SimpleNamespace(
+        models=SimpleNamespace(generate_content_stream=generate_content_stream)
+    )
+    monkeypatch.setattr(gemini_client.genai, "Client", lambda **kwargs: client)
+    return requests
+
+
+def _chunk(*parts):
+    return types.GenerateContentResponse(
+        candidates=[types.Candidate(content=types.Content(role="model", parts=parts))]
+    )
+
+
+def test_messages_convert_to_gemini_contents():
+    call = ToolCall("c1", "list_tasks", {"status": "todo"}, signature=b"sig")
+    local = ToolCall("local-1", "list_events", {})
+    contents = gemini_client.to_gemini_contents(
+        [
+            {"role": "user", "text": "Co mam?"},
+            {"role": "assistant", "text": "Sprawdzam.", "tool_calls": [call, local]},
+            {"role": "tool", "id": "c1", "name": "list_tasks", "result": {"tasks": []}},
+            {"role": "tool", "id": "local-1", "name": "list_events", "result": {}},
+            {"role": "assistant", "text": "Nic."},
+        ]
+    )
+
+    assert [c.role for c in contents] == ["user", "model", "user", "model"]
+    assert contents[0].parts[0].text == "Co mam?"
+    text, first, second = contents[1].parts
+    assert text.text == "Sprawdzam."
+    assert first.function_call.id == "c1"
+    assert first.function_call.name == "list_tasks"
+    assert first.function_call.args == {"status": "todo"}
+    assert first.thought_signature == b"sig"
+    assert second.function_call.id is None  # id nadane lokalnie nie trafia do API
+    assert second.thought_signature is None
+    responses = [p.function_response for p in contents[2].parts]
+    assert [(r.id, r.name, r.response) for r in responses] == [
+        ("c1", "list_tasks", {"tasks": []}),
+        (None, "list_events", {}),
+    ]
+    assert contents[3].parts[0].text == "Nic."
+
+
+def test_stream_yields_text_and_tool_calls(monkeypatch):
+    requests = _fake_client(
+        monkeypatch,
+        [
+            _chunk(types.Part(text="Myślę", thought=True), types.Part(text="Spra")),
+            _chunk(types.Part(text="wdzam.")),
+            _chunk(
+                types.Part(
+                    function_call=types.FunctionCall(
+                        id="c9", name="propose_delete_task", args={"task_id": 3.0}
+                    ),
+                    thought_signature=b"podpis",
+                ),
+                types.Part(function_call=types.FunctionCall(name="list_tasks")),
+            ),
+        ],
+    )
+
+    model = GeminiChatModel("klucz-testowy", "gemini-test")
+    items = list(
+        model.stream(
+            system="Zasady", messages=[{"role": "user", "text": "Hej"}], tools=[SPEC]
+        )
+    )
+
+    assert items[:2] == [TextDelta("Spra"), TextDelta("wdzam.")]
+    delete, listing = items[2:]
+    assert delete == ToolCall("c9", "propose_delete_task", {"task_id": 3})
+    assert type(delete.args["task_id"]) is int
+    assert delete.signature == b"podpis"
+    assert listing.name == "list_tasks" and listing.args == {}
+    assert listing.id.startswith("local-")
+
+    request = requests[0]
+    assert request["model"] == "gemini-test"
+    assert request["contents"][0].parts[0].text == "Hej"
+    cfg = request["config"]
+    assert cfg.system_instruction == "Zasady"
+    assert cfg.automatic_function_calling.disable is True
+    declaration = cfg.tools[0].function_declarations[0]
+    assert declaration.name == "list_tasks"
+    assert declaration.parameters_json_schema == SPEC.parameters
+
+
+@pytest.mark.parametrize(
+    "error, expected",
+    [
+        (errors.ClientError(429, {"error": {"message": "quota"}}), ModelRateLimited),
+        (errors.ClientError(400, {"error": {"message": "bad"}}), ModelUnavailable),
+        (errors.ServerError(503, {"error": {"message": "down"}}), ModelUnavailable),
+        (ConnectionError("brak sieci"), ModelUnavailable),
+    ],
+)
+def test_stream_maps_errors(monkeypatch, error, expected):
+    _fake_client(monkeypatch, error)
+    model = GeminiChatModel("klucz-testowy", "gemini-test")
+
+    with pytest.raises(expected) as raised:
+        list(model.stream(system="", messages=[], tools=[]))
+    assert str(raised.value) == expected().args[0]
+
+
+def test_get_chat_model_requires_key(monkeypatch):
+    monkeypatch.setattr(config, "GEMINI_API_KEY", None)
+    with pytest.raises(ModelNotConfigured) as raised:
+        get_chat_model()
+    assert str(raised.value) == (
+        "Brak klucza Gemini. Dodaj GEMINI_API_KEY w pliku backend/.env "
+        "i uruchom aplikację ponownie."
+    )
+
+    _fake_client(monkeypatch, [])
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "klucz-testowy")
+    assert isinstance(get_chat_model(), GeminiChatModel)
