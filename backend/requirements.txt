@@ -4,6 +4,8 @@
 #
 #    pip-compile --strip-extras requirements.in
 #
+alembic==1.20.1
+    # via -r requirements.in
 annotated-doc==0.0.5
     # via fastapi
 annotated-types==0.8.0
@@ -43,6 +45,10 @@ idna==3.20
     #   httpx2
 iniconfig==2.3.1
     # via pytest
+mako==1.4.3
+    # via alembic
+markupsafe==3.0.4
+    # via mako
 mccabe==0.7.0
     # via flake8
 mypy-extensions==1.2.0
@@ -83,6 +89,10 @@ python-dotenv==1.2.4
     # via -r requirements.in
 pytokens==0.4.1
     # via black
+sqlalchemy==2.1.9
+    # via
+    #   -r requirements.in
+    #   alembic
 starlette==1.10.0
     # via fastapi
 truststore==0.10.5
@@ -91,12 +101,14 @@ truststore==0.10.5
     #   httpx2
 typing-extensions==4.16.0
     # via
+    #   alembic
     #   anyio
     #   fastapi
     #   httpx2
     #   opentelemetry-api
     #   pydantic
     #   pydantic-core
+    #   sqlalchemy
     #   starlette
     #   typing-inspection
 typing-inspection==0.4.4

@@ -1,7 +1,21 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
-from app.routers import health
+from app import config, database
+from app.routers import events, health, semester, tasks
 
-app = FastAPI(title="Week Planner")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    if database.SessionLocal is None:
+        database.init_db(config.DATABASE_URL)
+    yield
+
+
+app = FastAPI(title="Week Planner", lifespan=lifespan)
 
 app.include_router(health.router, prefix="/api")
+app.include_router(tasks.router, prefix="/api")
+app.include_router(events.router, prefix="/api")
+app.include_router(semester.router, prefix="/api")
