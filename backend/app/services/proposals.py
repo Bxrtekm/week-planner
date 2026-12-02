@@ -10,6 +10,7 @@ from typing import Any
 
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
+from sqlalchemy import update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -160,7 +161,7 @@ def _check_fields(args: dict, schema) -> None:
 
 def _target_id(args: dict, key: str) -> int:
     value = args.get(key)
-    if isinstance(value, bool) or not isinstance(value, int):
+    if isinstance(value, bool) or not isinstance(value, int) or not (0 < value < 2**63):
         raise ProposalError(f"Podaj poprawny numer w polu {key}")
     return value
 
@@ -177,6 +178,18 @@ def _find_event(db: Session, event_id: int | None) -> Event:
     if event is None or event.is_cancelled:
         raise ProposalError(f"Wydarzenie o numerze {event_id} nie istnieje")
     return event
+
+
+def _real_changes(fields: dict, schema, target) -> Any:
+    """Patch bez pól równych bieżącym wartościom celu; pusty -> błąd."""
+    patch = schema.model_validate(fields)
+    same = [
+        f for f in patch.model_fields_set if getattr(patch, f) == getattr(target, f)
+    ]
+    remaining = {f: v for f, v in fields.items() if f not in same}
+    if not remaining:
+        raise ProposalError("Ta zmiana niczego nie zmienia")
+    return schema.model_validate(remaining)
 
 
 def _build(db: Session, kind: str, args: Any) -> tuple[dict, int | None, str]:
@@ -202,7 +215,7 @@ def _build(db: Session, kind: str, args: Any) -> tuple[dict, int | None, str]:
         _check_fields(fields, TaskUpdate)
         if not fields:
             raise ProposalError("Nie podano żadnych zmian")
-        patch = TaskUpdate.model_validate(fields)
+        patch = _real_changes(fields, TaskUpdate, task)
         merge_patch(TaskCreate, TaskRead.model_validate(task), patch)
         payload = patch.model_dump(exclude_unset=True, mode="json")
         return payload, task.id, summarize(kind, payload, task)
@@ -212,7 +225,7 @@ def _build(db: Session, kind: str, args: Any) -> tuple[dict, int | None, str]:
         _check_fields(fields, EventUpdate)
         if not fields:
             raise ProposalError("Nie podano żadnych zmian")
-        patch = EventUpdate.model_validate(fields)
+        patch = _real_changes(fields, EventUpdate, event)
         merge_patch(EventCreate, EventRead.model_validate(event), patch)
         payload = patch.model_dump(exclude_unset=True, mode="json")
         return payload, event.id, summarize(kind, payload, event)
@@ -230,7 +243,7 @@ def build_proposal(db: Session, kind: str, args: Any) -> tuple[dict, int | None,
         raise
     except (ValidationError, RequestValidationError) as e:
         raise ProposalError(_validation_message(e)) from e
-    except (TypeError, ValueError, KeyError) as e:
+    except (TypeError, ValueError, KeyError, ArithmeticError) as e:
         raise ProposalError("Nieprawidłowe dane propozycji") from e
 
 
@@ -261,9 +274,23 @@ def create_proposal(
     return proposal
 
 
-def _ensure_pending(proposal: Proposal) -> None:
-    if proposal.status != "pending":
+def _claim(db: Session, proposal: Proposal, status: str) -> None:
+    """Atomowo przejmuje propozycję `pending` w bieżącej transakcji.
+
+    `UPDATE … WHERE status='pending'` zajmuje blokadę zapisu, więc równoległe
+    zatwierdzenie czeka na commit i widzi rowcount 0 (409) zamiast wykonać zmianę
+    drugi raz. Wycofanie transakcji przywraca `pending`.
+    """
+    result = db.execute(
+        update(Proposal)
+        .where(Proposal.id == proposal.id, Proposal.status == "pending")
+        .values(status=status, error=None, resolved_at=datetime.now())
+    )
+    if result.rowcount != 1:
+        db.rollback()
+        db.refresh(proposal)
         raise ProposalConflict(ALREADY_RESOLVED)
+    db.refresh(proposal)
 
 
 def _execute(db: Session, proposal: Proposal) -> None:
@@ -297,24 +324,23 @@ def apply_proposal(
     jest wycofywana, a propozycja dostaje `status="failed"` i polski `error`.
     Propozycja nie-`pending` -> `ProposalConflict`.
     """
-    _ensure_pending(proposal)
+    if proposal.status != "pending":
+        raise ProposalConflict(ALREADY_RESOLVED)
     if override_payload is not None:
         raise ProposalError(
             "Poprawiona treść jest dozwolona tylko dla importu planu zajęć"
         )
     proposal_id = proposal.id
+    _claim(db, proposal, "applied")
     try:
         _execute(db, proposal)
     except ProposalError as e:
         error = str(e)
     except (ValidationError, RequestValidationError) as e:
         error = _validation_message(e)
-    except (SQLAlchemyError, ValueError, TypeError):
+    except (SQLAlchemyError, ValueError, TypeError, ArithmeticError):
         error = "Nie udało się zastosować zmiany"
     else:
-        proposal.status = "applied"
-        proposal.error = None
-        proposal.resolved_at = datetime.now()
         db.commit()
         return proposal
     db.rollback()
@@ -327,8 +353,6 @@ def apply_proposal(
 
 
 def reject_proposal(db: Session, proposal: Proposal) -> Proposal:
-    _ensure_pending(proposal)
-    proposal.status = "rejected"
-    proposal.resolved_at = datetime.now()
+    _claim(db, proposal, "rejected")
     db.commit()
     return proposal

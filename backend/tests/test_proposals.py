@@ -1,11 +1,15 @@
 import json
+import threading
 from datetime import datetime
 
 import pytest
+from sqlalchemy import event as sa_event
 from sqlalchemy import func, select
 
+from app import database
 from app.models import Event, Proposal, Task
 from app.services.proposals import (
+    ProposalConflict,
     ProposalError,
     apply_proposal,
     build_proposal,
@@ -241,3 +245,96 @@ def test_proposal_endpoints_unknown_and_body(client, db):
     assert client.post(f"/api/proposals/{proposal.id}/apply").json()["status"] == (
         "applied"
     )
+
+
+def test_huge_numbers_become_proposal_errors_or_failed_proposals(client, db):
+    for kind, args in [
+        ("delete_task", {"task_id": 10**20}),
+        ("update_event", {"event_id": 10**20, "title": "X"}),
+    ]:
+        with pytest.raises(ProposalError):
+            build_proposal(db, kind, args)
+    proposal = _propose(db, "create_task", title="Wielkie", estimated_minutes=10**20)
+    r = client.post(f"/api/proposals/{proposal.id}/apply")
+    assert r.status_code == 200 and r.json()["status"] == "failed"
+    assert r.json()["error"]
+    assert client.post(f"/api/proposals/{proposal.id}/apply").status_code == 409
+    assert client.get("/api/tasks").json() == []
+
+
+def test_concurrent_applies_create_only_one_task(client, db):
+    """Dwa równoczesne zatwierdzenia tej samej propozycji (podwójne kliknięcie).
+
+    Słuchacz `before_flush` zatrzymuje zapis zadania, aż druga sesja dojdzie do
+    tego samego miejsca. Bez atomowego przejęcia propozycji obie tworzą zadanie.
+    """
+    proposal = _propose(db, "create_task", title="Raz", estimated_minutes=30)
+    proposal_id = proposal.id
+    barrier = threading.Barrier(2, timeout=1)
+
+    def wait_for_other_apply(session, flush_context, instances):
+        if any(isinstance(obj, Task) for obj in session.new):
+            try:
+                barrier.wait()
+            except threading.BrokenBarrierError:
+                pass  # druga sesja czeka na swoją kolej, tak ma być
+
+    outcomes = []
+
+    def apply_in_own_session():
+        session = database.SessionLocal()
+        try:
+            apply_proposal(session, session.get(Proposal, proposal_id))
+            outcomes.append("applied")
+        except ProposalConflict:
+            outcomes.append("conflict")
+        finally:
+            session.close()
+
+    sa_event.listen(database.SessionLocal, "before_flush", wait_for_other_apply)
+    try:
+        threads = [threading.Thread(target=apply_in_own_session) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+    finally:
+        sa_event.remove(database.SessionLocal, "before_flush", wait_for_other_apply)
+
+    assert sorted(outcomes) == ["applied", "conflict"]
+    assert len(client.get("/api/tasks").json()) == 1
+
+
+def test_update_payload_keeps_only_real_changes(db):
+    event = Event(
+        title="Kolokwium",
+        start=datetime(2026, 12, 4, 14, 0),
+        end=datetime(2026, 12, 4, 15, 0),
+    )
+    db.add(event)
+    db.commit()
+    payload, _, summary = build_proposal(
+        db,
+        "update_event",
+        {
+            "event_id": event.id,
+            "title": "Kolokwium",
+            "start": "2026-12-03T18:00:00",
+            "end": "2026-12-03T19:00:00",
+        },
+    )
+    assert set(payload) == {"start", "end"}
+    assert summary == "Kolokwium: pt 4.12 14:00 → czw 3.12 18:00"
+    task = Task(title="Zadanie", estimated_minutes=30, priority="medium")
+    db.add(task)
+    db.commit()
+    with pytest.raises(ProposalError, match="niczego nie zmienia"):
+        build_proposal(
+            db,
+            "update_task",
+            {"task_id": task.id, "title": "Zadanie", "priority": "medium"},
+        )
+    with pytest.raises(ProposalError, match="niczego nie zmienia"):
+        build_proposal(
+            db, "update_event", {"event_id": event.id, "start": "2026-12-04T14:00:00"}
+        )
