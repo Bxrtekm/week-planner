@@ -66,6 +66,21 @@ def test_patch_series_occurrence_marks_detached(client, class_occurrence):
     assert r.json()["is_detached"] is True
 
 
+def test_patch_series_occurrence_without_changes_keeps_it_attached(
+    client, class_occurrence
+):
+    _, series = class_occurrence
+    occurrence = client.get("/api/events?start=2026-10-01&end=2026-10-11").json()[0]
+    fields = ("title", "kind", "start", "end", "location", "description")
+    unchanged = {field: occurrence[field] for field in fields}
+    r = client.patch(f"/api/events/{occurrence['id']}", json=unchanged)
+    assert r.status_code == 200
+    assert r.json()["is_detached"] is False
+    client.patch(f"/api/semester/classes/{series.id}", json={"room": "305"})
+    events = client.get("/api/events?start=2026-10-01&end=2026-10-11").json()
+    assert [e["location"] for e in events] == ["305", "305"]
+
+
 def test_delete_series_occurrence_cancels_instead_of_deleting(
     client, db, class_occurrence
 ):

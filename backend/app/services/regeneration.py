@@ -1,4 +1,8 @@
-"""Zapis wygenerowanych terminów zajęć w bazie z zachowaniem ręcznych poprawek."""
+"""Zapis wygenerowanych terminów zajęć w bazie z zachowaniem ręcznych poprawek.
+
+Funkcje tylko wysyłają zmiany do bazy (`flush`), nie zatwierdzają transakcji:
+robi to wywołujący, razem ze zmianą, która wymusiła przeliczenie.
+"""
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -49,7 +53,7 @@ def sync_week_labels(db: Session, semester: Semester) -> None:
                     semester_id=semester.id, week_start=week_start, label=label
                 )
             )
-    db.commit()
+    db.flush()
 
 
 def regenerate_occurrences(db: Session) -> int:
@@ -109,7 +113,7 @@ def regenerate_occurrences(db: Session) -> int:
                 occurrence_date=occ.occurrence_date,
             )
         )
-    db.commit()
+    db.flush()
 
     return db.scalar(
         select(func.count())

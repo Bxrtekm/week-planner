@@ -191,7 +191,9 @@ Zachowanie szczególne:
   szczegóły kształtu dla implementującego.
 - Wyjątek z datą spoza semestru → 422. Odwołanego terminu w części 1 nie da się
   przywrócić z poziomu UI (decyzja projektowa; można odtworzyć regułę).
-- `PATCH` wydarzenia z `series_id` ustawia `is_detached = true`.
+- `PATCH` wydarzenia z `series_id` ustawia `is_detached = true` tylko wtedy, gdy
+  zapisywane wartości faktycznie się zmieniają (`PATCH` z tymi samymi wartościami
+  zostawia termin pod regułą).
 - `DELETE` wydarzenia z `series_id` ustawia `is_cancelled = true` zamiast usuwać.
 - Operacje na wyjątkach, tygodniach, zajęciach cyklicznych i semestrze zwracają
   w odpowiedzi także liczbę terminów po regeneracji (do komunikatu

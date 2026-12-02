@@ -12,6 +12,7 @@ ale też bezpośrednio modyfikować plan użytkownika oraz proponować harmonogr
 
 - [ ] Zarządzanie zadaniami i wydarzeniami (dodawanie, edycja, usuwanie)
 - [ ] Widok dnia i tygodnia
+- [ ] Plan zajęć: semestr, tygodnie A/B, wyjątki z kalendarza akademickiego i zajęcia cykliczne — wpisywane ręcznie lub odczytywane ze zdjęć
 - [ ] Czat z asystentem AI
 - [ ] Wykonywanie akcji na planie przez asystenta (dodanie, przesunięcie, usunięcie zadania)
 - [ ] Generowanie planu dnia na podstawie priorytetów, terminów i dostępnego czasu
@@ -23,7 +24,6 @@ ale też bezpośrednio modyfikować plan użytkownika oraz proponować harmonogr
 - synchronizacja z zewnętrznym kalendarzem,
 - powiadomienia,
 - statystyki,
-- załączanie zdjęcia planu zajęć w czacie (asystent odczytuje plan ze zdjęcia),
 - widok miesiąca.
 
 ## Zakres OUT

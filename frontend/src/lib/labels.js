@@ -16,10 +16,17 @@ export const PRIORITIES = {
 
 export const CLASS_FORMS = {
   lecture: 'wykład',
-  exercise: 'ćwiczenia',
+  exercises: 'ćwiczenia',
   lab: 'laboratorium',
   seminar: 'seminarium',
-  project: 'projekt',
+  other: 'inne',
 }
+
+export const CLASS_WEEKS = { A: 'A', B: 'B', AB: 'A i B' }
+
+export const EXCEPTION_KINDS = { day_off: 'dzień wolny', swap: 'zamiana' }
+
+// Krótkie nazwy na kafelkach tygodni
+export const WEEK_TILE_LABELS = { A: 'A', B: 'B', off: 'wolny' }
 
 export const WEEK_LABELS = { A: 'tydzień A', B: 'tydzień B', off: 'wolny' }

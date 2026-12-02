@@ -15,6 +15,7 @@ Projekt powstaje w 5 tygodni (od 9.11.2026). Harmonogram i zadania są w
 
 - zarządzanie zadaniami i wydarzeniami (dodawanie, edycja, usuwanie),
 - widok dnia i tygodnia,
+- plan zajęć: semestr, tygodnie A/B, wyjątki z kalendarza akademickiego i zajęcia cykliczne — wpisywane ręcznie lub odczytywane ze zdjęć,
 - czat z asystentem AI,
 - wykonywanie akcji na planie przez asystenta (dodanie, przesunięcie, usunięcie zadania),
 - generowanie planu dnia na podstawie priorytetów, terminów i dostępnego czasu.

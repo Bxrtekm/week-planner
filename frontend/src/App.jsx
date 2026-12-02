@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import Header from './components/Header.jsx'
 import PlanPage from './pages/PlanPage.jsx'
+import TimetablePage from './pages/TimetablePage.jsx'
 import SettingsPage from './pages/SettingsPage.jsx'
 
 export default function App() {
@@ -11,7 +12,7 @@ export default function App() {
       <Header screen={screen} onNavigate={setScreen} />
       <main className="mx-auto max-w-6xl p-6">
         {screen === 'plan' && <PlanPage />}
-        {screen === 'timetable' && <p className="text-muted">Plan zajęć pojawi się tutaj.</p>}
+        {screen === 'timetable' && <TimetablePage />}
         {screen === 'settings' && <SettingsPage />}
       </main>
     </div>
