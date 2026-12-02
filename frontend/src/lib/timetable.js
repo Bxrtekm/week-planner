@@ -2,16 +2,6 @@ import { WEEKDAY_NAMES, parseLocalDate } from './dates.js'
 
 const NEXT_LABEL = { A: 'B', B: 'off', off: 'A' }
 
-export const CLASS_FORM_LABELS = {
-  lecture: 'wykład',
-  exercises: 'ćwiczenia',
-  lab: 'laboratorium',
-  seminar: 'seminarium',
-  other: 'inne',
-}
-
-export const CLASS_WEEKS_LABELS = { A: 'A', B: 'B', AB: 'A i B' }
-
 export const nextWeekLabel = (label) => NEXT_LABEL[label]
 
 export function describeException(exc) {

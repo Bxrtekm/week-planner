@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Button, Card, ConfirmDialog } from '../ui.jsx'
 import { WEEKDAY_NAMES } from '../../lib/dates.js'
-import { CLASS_FORM_LABELS, CLASS_WEEKS_LABELS, shortTime } from '../../lib/timetable.js'
+import { CLASS_FORMS, CLASS_WEEKS } from '../../lib/labels.js'
+import { shortTime } from '../../lib/timetable.js'
 import ClassFormModal from './ClassFormModal.jsx'
 
 export default function ClassesSection({
@@ -47,12 +48,12 @@ export default function ClassesSection({
               {classes.map((item) => (
                 <tr key={item.id}>
                   <td className="py-2 pr-3 font-medium">{item.subject}</td>
-                  <td className="py-2 pr-3">{CLASS_FORM_LABELS[item.form]}</td>
+                  <td className="py-2 pr-3">{CLASS_FORMS[item.form]}</td>
                   <td className="py-2 pr-3">{WEEKDAY_NAMES[item.weekday].full}</td>
                   <td className="py-2 pr-3">
                     {shortTime(item.start_time)}–{shortTime(item.end_time)}
                   </td>
-                  <td className="py-2 pr-3">{CLASS_WEEKS_LABELS[item.weeks]}</td>
+                  <td className="py-2 pr-3">{CLASS_WEEKS[item.weeks]}</td>
                   <td className="py-2 pr-3">{item.room ?? ''}</td>
                   <td className="py-2 pr-3">{item.lecturer ?? ''}</td>
                   <td className="whitespace-nowrap py-2 text-right">

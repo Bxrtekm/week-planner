@@ -1,4 +1,5 @@
 import { Card } from '../ui.jsx'
+import { WEEK_TILE_LABELS } from '../../lib/labels.js'
 import { formatDate, nextWeekLabel } from '../../lib/timetable.js'
 
 const TILE_CLASSES = {
@@ -6,7 +7,6 @@ const TILE_CLASSES = {
   B: 'border-teal-300 bg-teal-100 text-teal-900',
   off: 'border-gray-300 bg-gray-100 text-gray-500',
 }
-const TILE_NAMES = { A: 'A', B: 'B', off: 'wolny' }
 
 export default function WeeksSection({ weeks, disabled, onChange, error }) {
   return (
@@ -26,7 +26,7 @@ export default function WeeksSection({ weeks, disabled, onChange, error }) {
               onClick={() => onChange(week.week_start, nextWeekLabel(week.label))}
               className={`rounded-lg border px-2 py-2 text-center text-sm transition hover:opacity-80 ${TILE_CLASSES[week.label]}`}
             >
-              <span className="block text-base font-semibold">{TILE_NAMES[week.label]}</span>
+              <span className="block text-base font-semibold">{WEEK_TILE_LABELS[week.label]}</span>
               <span className="block text-xs">{formatDate(week.week_start).slice(0, 5)}</span>
             </button>
           ))}

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Button, Field, INPUT_CLASS, Modal } from '../ui.jsx'
 import { WEEKDAY_NAMES } from '../../lib/dates.js'
 import { saveErrorMessage } from '../../lib/forms.js'
+import { EXCEPTION_KINDS } from '../../lib/labels.js'
 
 // `onSubmit(payload)` rzuca wyjątek przy błędzie API.
 export default function ExceptionFormModal({ semester, onClose, onSubmit }) {
@@ -55,8 +56,11 @@ export default function ExceptionFormModal({ semester, onClose, onSubmit }) {
         </Field>
         <Field label="Rodzaj">
           <select className={INPUT_CLASS} value={form.kind} onChange={set('kind')}>
-            <option value="day_off">dzień wolny</option>
-            <option value="swap">zamiana</option>
+            {Object.entries(EXCEPTION_KINDS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
           </select>
         </Field>
         {form.kind === 'swap' && (

@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { Button, Field, INPUT_CLASS, Modal } from '../ui.jsx'
 import { WEEKDAY_NAMES } from '../../lib/dates.js'
 import { saveErrorMessage } from '../../lib/forms.js'
-import { CLASS_FORM_LABELS, CLASS_WEEKS_LABELS, shortTime } from '../../lib/timetable.js'
+import { CLASS_FORMS, CLASS_WEEKS } from '../../lib/labels.js'
+import { shortTime } from '../../lib/timetable.js'
 
 const toForm = (item) => ({
   subject: item?.subject ?? '',
@@ -66,7 +67,7 @@ export default function ClassFormModal({ item, onClose, onSubmit }) {
         <div className="grid grid-cols-2 gap-3">
           <Field label="Forma">
             <select className={INPUT_CLASS} value={form.form} onChange={set('form')}>
-              {Object.entries(CLASS_FORM_LABELS).map(([value, label]) => (
+              {Object.entries(CLASS_FORMS).map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
                 </option>
@@ -100,7 +101,7 @@ export default function ClassFormModal({ item, onClose, onSubmit }) {
           </Field>
           <Field label="Tydzień">
             <select className={INPUT_CLASS} value={form.weeks} onChange={set('weeks')}>
-              {Object.entries(CLASS_WEEKS_LABELS).map(([value, label]) => (
+              {Object.entries(CLASS_WEEKS).map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
                 </option>
