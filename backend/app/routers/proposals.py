@@ -7,6 +7,7 @@ from app.schemas.proposals import ProposalApplied, ProposalApply, ProposalRead
 from app.services.proposals import (
     ProposalConflict,
     ProposalError,
+    ProposalRetryable,
     apply_proposal,
     reject_proposal,
 )
@@ -33,6 +34,9 @@ def apply(
         return apply_proposal(db, proposal, override_payload=override)
     except ProposalConflict as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
+    except ProposalRetryable as e:
+        # Zapis importu się nie udał; propozycja zostaje do ponowienia.
+        raise HTTPException(status_code=503, detail=str(e)) from e
     except ProposalError as e:
         # Poprawiony szkic poza importem planu albo nieprawidłowy szkic importu.
         raise HTTPException(status_code=422, detail=str(e)) from e

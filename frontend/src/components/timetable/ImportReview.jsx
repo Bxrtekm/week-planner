@@ -80,6 +80,12 @@ export default function ImportReview({ proposalId, draft: initialDraft, onCancel
       setPending(false)
       return
     }
+    if (result?.status !== 'applied') {
+      // Szkic zostaje na ekranie, żeby można go było poprawić albo wysłać ponownie.
+      setError(`Nie udało się zatwierdzić planu: ${result?.error ?? 'nieznany błąd'}`)
+      setPending(false)
+      return
+    }
     onApplied(result.occurrences)
   }
 

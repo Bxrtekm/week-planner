@@ -158,13 +158,19 @@ REST API (dziś dają 500 zamiast 422)**.
   odpowiedni endpoint REST (wspólna funkcja w warstwie usług, nie wywołanie HTTP);
   sukces → `applied`; błąd walidacji w aktualnym stanie (np. zadanie w międzyczasie
   usunięte) → `failed` z komunikatem, nic nie zapisane. Zwraca propozycję z nowym statusem.
+- Propozycje zmiany i usunięcia zapisują w payloadzie odcisk celu (`_target`: tytuł i
+  czas, dla wydarzeń także `series_id` i `occurrence_date`). SQLite używa ponownie
+  numerów usuniętych wierszy (np. po imporcie planu), więc gdy cel przy `apply` nie
+  zgadza się z odciskiem → `failed` z komunikatem „Ten element zmienił się od czasu
+  propozycji.”. Odcisk nie jest zmienianym polem i API go nie zwraca.
 - `POST /api/proposals/{id}/reject` → `rejected`.
 - Propozycja nie-`pending` → 409. „Zatwierdź wszystkie” = kolejne `apply` po stronie
   frontendu, w kolejności tworzenia.
 - Nakładające się lub sprzeczne propozycje oczekujące są dozwolone; o zgodności decyduje
   walidacja przy `apply` (decyzja projektowa).
 - `import_timetable`: `apply` przyjmuje opcjonalnie poprawiony szkic w treści żądania
-  (sekcja 7.3).
+  (sekcja 7.3). Błąd zapisu (np. bazy) → 503 „Nie udało się zapisać planu zajęć.
+  Spróbuj ponownie.”, zmiany wycofane, propozycja zostaje `pending` do ponowienia.
 
 ### 6.6 Pozostałe endpointy
 - `GET /api/chat` → bieżąca rozmowa: wiadomości z ich propozycjami (z aktualnym statusem)

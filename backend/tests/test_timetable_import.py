@@ -4,6 +4,7 @@ from datetime import datetime
 
 import pytest
 from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
 
 from app import config
 from app.main import app
@@ -15,6 +16,8 @@ from app.services.llm import (
     ModelOutputInvalid,
     ModelRateLimited,
 )
+from app.services import timetable_import
+from app.services.proposals import create_proposal
 from app.services.timetable_import import IMPORT_SCHEMA, build_draft, merge_classes
 from tests.fakes import FakeVisionModel
 
@@ -295,6 +298,78 @@ def test_apply_import_replaces_timetable_and_keeps_manual_items(
     assert client.get("/api/semester").json()["start_date"] == "2026-10-05"
     again = client.post(f"/api/proposals/{imported['proposal_id']}/apply")
     assert again.status_code == 409
+
+
+def _valid_draft(imported, *classes):
+    draft = dict(imported["draft"])
+    draft["semester"] = {
+        "name": "Zimowy",
+        "start_date": "2026-10-05",
+        "end_date": "2026-10-11",
+    }
+    draft["classes"] = list(classes)
+    return draft
+
+
+def test_stale_event_proposal_fails_after_import(client, db, class_occurrence):
+    old = db.scalars(select(Event).order_by(Event.id)).first()
+    old_id = old.id
+    proposal = create_proposal(
+        db,
+        conversation_id=None,
+        message_id=None,
+        kind="delete_event",
+        args={"event_id": old_id},
+    )
+    imported = _import(client)
+    draft = _valid_draft(imported, _class("Fizyka", weekday=2))
+    applied = client.post(
+        f"/api/proposals/{imported['proposal_id']}/apply", json={"payload": draft}
+    )
+    assert applied.json()["status"] == "applied"
+    db.expire_all()
+    reused = db.get(Event, old_id)
+    assert reused is not None and reused.title == "Fizyka (wykład)"
+
+    response = client.post(f"/api/proposals/{proposal.id}/apply")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "failed"
+    assert body["error"] == "Ten element zmienił się od czasu propozycji."
+    assert "_target" not in body["payload"]
+    db.expire_all()
+    assert db.get(Event, old_id).is_cancelled is False
+
+
+def test_import_save_error_keeps_proposal_pending_for_retry(
+    client, db, class_occurrence, monkeypatch
+):
+    imported = _import(client)
+    url = f"/api/proposals/{imported['proposal_id']}/apply"
+    draft = _valid_draft(imported, _class("Fizyka", weekday=2))
+    original = timetable_import.replace_timetable
+
+    def failing(session, payload):
+        original(session, payload)  # częściowy zapis musi zostać wycofany
+        raise SQLAlchemyError("dysk pełny")
+
+    monkeypatch.setattr(timetable_import, "replace_timetable", failing)
+    response = client.post(url, json={"payload": draft})
+    assert response.status_code == 503
+    assert response.json()["detail"] == (
+        "Nie udało się zapisać planu zajęć. Spróbuj ponownie."
+    )
+    db.expire_all()
+    stored = db.get(Proposal, imported["proposal_id"])
+    assert stored.status == "pending" and stored.error is None
+    assert [s.subject for s in db.scalars(select(ClassSeries))] == ["Algebra"]
+
+    monkeypatch.setattr(timetable_import, "replace_timetable", original)
+    retry = client.post(url, json={"payload": draft})
+    assert retry.status_code == 200
+    assert retry.json()["status"] == "applied"
+    db.expire_all()
+    assert [s.subject for s in db.scalars(select(ClassSeries))] == ["Fizyka"]
 
 
 def test_apply_import_requires_semester_dates(client, db):

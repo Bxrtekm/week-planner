@@ -84,6 +84,54 @@ def test_messages_convert_to_gemini_contents():
     assert contents[3].parts[0].text == "Nic."
 
 
+def test_contents_merge_adjacent_same_role():
+    contents = gemini_client.to_gemini_contents(
+        [
+            {"role": "user", "text": "Pierwsze"},
+            {"role": "user", "text": "Drugie"},
+            {"role": "assistant", "text": "Odpowiedź"},
+            {"role": "assistant", "text": "Dopisek"},
+            {"role": "user", "text": "Trzecie"},
+        ]
+    )
+
+    assert [c.role for c in contents] == ["user", "model", "user"]
+    assert [p.text for p in contents[0].parts] == ["Pierwsze", "Drugie"]
+    assert [p.text for p in contents[1].parts] == ["Odpowiedź", "Dopisek"]
+    assert [p.text for p in contents[2].parts] == ["Trzecie"]
+
+
+def test_contents_drop_leading_model_and_empty_messages():
+    contents = gemini_client.to_gemini_contents(
+        [
+            {"role": "assistant", "text": "Ucięta odpowiedź"},
+            {"role": "assistant", "text": ""},
+            {"role": "user", "text": "Pytanie"},
+        ]
+    )
+
+    assert [c.role for c in contents] == ["user"]
+    assert contents[0].parts[0].text == "Pytanie"
+
+
+def test_contents_keep_tool_call_pairing_after_merge():
+    call = ToolCall("c1", "list_tasks", {})
+    contents = gemini_client.to_gemini_contents(
+        [
+            {"role": "assistant", "text": "Stara odpowiedź"},
+            {"role": "user", "text": "Starsze pytanie"},
+            {"role": "user", "text": "Co mam?"},
+            {"role": "assistant", "text": "", "tool_calls": [call]},
+            {"role": "tool", "id": "c1", "name": "list_tasks", "result": {}},
+        ]
+    )
+
+    assert [c.role for c in contents] == ["user", "model", "user"]
+    assert [p.text for p in contents[0].parts] == ["Starsze pytanie", "Co mam?"]
+    assert contents[1].parts[0].function_call.id == "c1"
+    assert contents[2].parts[0].function_response.id == "c1"
+
+
 def test_stream_yields_text_and_tool_calls(monkeypatch):
     requests = _fake_client(
         monkeypatch,

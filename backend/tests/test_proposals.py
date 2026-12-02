@@ -238,15 +238,59 @@ def test_apply_fails_when_merged_state_became_invalid(db):
     db.add(event)
     db.commit()
     proposal = _propose(
-        db, "update_event", event_id=event.id, end="2026-12-03T10:30:00"
+        db, "update_event", event_id=event.id, start="2026-12-03T10:30:00"
     )
-    event.start = datetime(2026, 12, 3, 12, 0)
-    event.end = datetime(2026, 12, 3, 13, 0)
+    # Koniec nie należy do odcisku celu, więc dochodzi do walidacji scalenia.
+    event.end = datetime(2026, 12, 3, 10, 15)
     db.commit()
     result = apply_proposal(db, proposal)
     assert result.status == "failed" and result.error
+    assert result.error != "Ten element zmienił się od czasu propozycji."
     db.refresh(event)
-    assert event.end == datetime(2026, 12, 3, 13, 0)
+    assert event.start == datetime(2026, 12, 3, 10, 0)
+
+
+def test_stale_task_proposal_fails_after_id_reuse(client, db):
+    old = Task(title="Referat", estimated_minutes=30)
+    db.add(old)
+    db.commit()
+    proposal = _propose(db, "delete_task", task_id=old.id)
+    assert client.delete(f"/api/tasks/{old.id}").status_code == 204
+    created = client.post(
+        "/api/tasks", json={"title": "Zakupy", "estimated_minutes": 20}
+    ).json()
+    assert created["id"] == proposal.target_id  # SQLite użył numeru ponownie
+
+    r = client.post(f"/api/proposals/{proposal.id}/apply")
+    assert r.status_code == 200
+    assert r.json()["status"] == "failed"
+    assert r.json()["error"] == "Ten element zmienił się od czasu propozycji."
+    assert [t["title"] for t in client.get("/api/tasks").json()] == ["Zakupy"]
+
+
+def test_fingerprint_is_hidden_and_not_a_change(client, db):
+    task = Task(title="Referat", estimated_minutes=30)
+    db.add(task)
+    db.commit()
+    proposal = _propose(
+        db,
+        "update_task",
+        task_id=task.id,
+        scheduled_start="2026-12-02T16:00:00",
+        scheduled_end="2026-12-02T17:00:00",
+    )
+    stored = json.loads(proposal.payload)
+    assert stored["_target"] == {
+        "title": "Referat",
+        "scheduled_start": None,
+        "deadline": None,
+    }
+    r = client.post(f"/api/proposals/{proposal.id}/apply")
+    body = r.json()
+    assert body["status"] == "applied"
+    assert set(body["payload"]) == {"scheduled_start", "scheduled_end"}
+    db.refresh(task)
+    assert task.scheduled_start == datetime(2026, 12, 2, 16, 0)
 
 
 def test_reject_marks_rejected(client, db):

@@ -70,6 +70,13 @@ def to_gemini_contents(messages: list[dict]) -> list[types.Content]:
 
     Asystent to rola `model`; wyniki narzędzi to części `function_response` w
     jednej wiadomości `user` (kolejne wyniki są łączone).
+
+    Gemini wymaga naprzemiennych ról zaczynających się od `user`, a historia może
+    zaczynać się od odpowiedzi asystenta (okno ostatnich wiadomości) albo mieć dwie
+    wiadomości z rzędu tej samej roli (np. pominięta tura z samymi narzędziami).
+    Dlatego sąsiednie treści tej samej roli są scalane (części w tej samej
+    kolejności, więc wywołania narzędzi wciąż poprzedzają swoje wyniki), puste są
+    pomijane, a początkowe treści `model` odrzucane.
     """
     contents: list[types.Content] = []
     for message in messages:
@@ -101,7 +108,21 @@ def to_gemini_contents(messages: list[dict]) -> list[types.Content]:
             )
         role = "model" if message["role"] == "assistant" else "user"
         contents.append(types.Content(role=role, parts=parts))
-    return contents
+    return _alternating(contents)
+
+
+def _alternating(contents: list[types.Content]) -> list[types.Content]:
+    merged: list[types.Content] = []
+    for content in contents:
+        if not content.parts:
+            continue
+        if not merged and content.role == "model":
+            continue
+        if merged and merged[-1].role == content.role:
+            merged[-1].parts.extend(content.parts)
+        else:
+            merged.append(content)
+    return merged
 
 
 def _parse_chunk(
