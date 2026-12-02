@@ -18,7 +18,16 @@ class ProposalRead(BaseModel):
     @field_validator("payload", mode="before")
     @classmethod
     def parse_payload(cls, value):
-        return json.loads(value) if isinstance(value, str) else value
+        payload = json.loads(value) if isinstance(value, str) else dict(value)
+        # Odcisk celu (`_target`) służy tylko do sprawdzenia przy zatwierdzaniu.
+        payload.pop("_target", None)
+        return payload
+
+
+class ProposalApplied(ProposalRead):
+    """Wynik `apply`; dla importu planu zajęć z liczbą terminów zajęć."""
+
+    occurrences: int | None = None
 
 
 class ProposalApply(BaseModel):

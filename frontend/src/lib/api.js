@@ -20,7 +20,10 @@ async function errorMessage(response) {
 
 async function request(method, path, body) {
   const options = { method }
-  if (body !== undefined) {
+  if (body instanceof FormData) {
+    // multipart: nagłówek z granicą części ustawia przeglądarka
+    options.body = body
+  } else if (body !== undefined) {
     options.headers = { 'Content-Type': 'application/json' }
     options.body = JSON.stringify(body)
   }

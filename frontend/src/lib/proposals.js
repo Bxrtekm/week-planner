@@ -16,7 +16,8 @@ export function proposalTitle(kind, payload = {}, options = {}) {
       return '➕ Nowe wydarzenie'
     case 'update_task':
     case 'update_event': {
-      const fields = Object.keys(payload ?? {})
+      // Klucze z `_` (np. odcisk celu) nie są zmienianymi polami.
+      const fields = Object.keys(payload ?? {}).filter((f) => !f.startsWith('_'))
       const onlySchedule = fields.length > 0 && fields.every((f) => SCHEDULE_FIELDS.has(f))
       return onlySchedule ? '↔ Przesuń' : '✎ Zmień'
     }
@@ -29,6 +30,11 @@ export function proposalTitle(kind, payload = {}, options = {}) {
     default:
       return 'Propozycja'
   }
+}
+
+// Usunięcie zadania albo wydarzenia (także odwołanie terminu zajęć): czerwona karta.
+export function isDeleteProposal(kind) {
+  return kind === 'delete_task' || kind === 'delete_event'
 }
 
 export function statusLabel(status, error) {

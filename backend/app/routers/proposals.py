@@ -3,9 +3,11 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import Proposal
-from app.schemas.proposals import ProposalApply, ProposalRead
+from app.schemas.proposals import ProposalApplied, ProposalApply, ProposalRead
 from app.services.proposals import (
     ProposalConflict,
+    ProposalError,
+    ProposalRetryable,
     apply_proposal,
     reject_proposal,
 )
@@ -20,7 +22,7 @@ def _get_or_404(db: Session, proposal_id: int) -> Proposal:
     return proposal
 
 
-@router.post("/{proposal_id}/apply", response_model=ProposalRead)
+@router.post("/{proposal_id}/apply", response_model=ProposalApplied)
 def apply(
     proposal_id: int,
     body: ProposalApply | None = None,
@@ -28,17 +30,16 @@ def apply(
 ):
     proposal = _get_or_404(db, proposal_id)
     override = body.payload if body is not None else None
-    # Punkt rozszerzenia: poprawiony szkic przyjmie tylko `import_timetable`
-    # (dodawany w osobnym zadaniu); dla pozostałych rodzajów to błąd żądania.
-    if override is not None:
-        raise HTTPException(
-            status_code=422,
-            detail="Poprawiona treść jest dozwolona tylko dla importu planu zajęć",
-        )
     try:
-        return apply_proposal(db, proposal)
+        return apply_proposal(db, proposal, override_payload=override)
     except ProposalConflict as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
+    except ProposalRetryable as e:
+        # Zapis importu się nie udał; propozycja zostaje do ponowienia.
+        raise HTTPException(status_code=503, detail=str(e)) from e
+    except ProposalError as e:
+        # Poprawiony szkic poza importem planu albo nieprawidłowy szkic importu.
+        raise HTTPException(status_code=422, detail=str(e)) from e
 
 
 @router.post("/{proposal_id}/reject", response_model=ProposalRead)

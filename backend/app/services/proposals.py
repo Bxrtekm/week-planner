@@ -5,6 +5,7 @@ dowolnie złe dane od modelu na `ProposalError` z polskim komunikatem.
 """
 
 import json
+from contextlib import nullcontext
 from datetime import datetime
 from typing import Any
 
@@ -18,9 +19,22 @@ from app.models import Event, Proposal, Task
 from app.schemas import merge_patch
 from app.schemas.events import EventCreate, EventRead, EventUpdate
 from app.schemas.tasks import TaskCreate, TaskRead, TaskUpdate
-from app.services import plan_changes
+from app.services import plan_changes, timetable_import
+from app.services.regeneration import TIMETABLE_LOCK
 
 ALREADY_RESOLVED = "Ta propozycja została już rozpatrzona"
+TARGET_CHANGED = "Ten element zmienił się od czasu propozycji."
+IMPORT_SAVE_FAILED = "Nie udało się zapisać planu zajęć. Spróbuj ponownie."
+IMPORT_KIND = "import_timetable"
+# Klucz payloadu z odciskiem celu propozycji zmiany/usunięcia. Nie jest polem do
+# zmiany: `_execute` go zdejmuje, a API nie zwraca go klientowi.
+FINGERPRINT_KEY = "_target"
+_TARGETED_KINDS = {
+    "update_task": Task,
+    "delete_task": Task,
+    "update_event": Event,
+    "delete_event": Event,
+}
 
 _DAYS = ("pon", "wt", "śr", "czw", "pt", "sob", "nd")
 _PRIORITIES = {"low": "niski", "medium": "średni", "high": "wysoki"}
@@ -48,6 +62,10 @@ class ProposalError(Exception):
 
 class ProposalConflict(ProposalError):
     """Propozycja została już rozpatrzona (HTTP 409)."""
+
+
+class ProposalRetryable(ProposalError):
+    """Zapis się nie udał, propozycja zostaje `pending` do ponowienia (HTTP 503)."""
 
 
 # --- formatowanie -----------------------------------------------------------
@@ -180,6 +198,36 @@ def _find_event(db: Session, event_id: int | None) -> Event:
     return event
 
 
+def _iso(value: Any) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+def fingerprint(target: Task | Event) -> dict:
+    """Odcisk celu propozycji; inny przy apply -> cel się zmienił.
+
+    SQLite używa ponownie numerów usuniętych wierszy (np. po imporcie planu), więc
+    sam `target_id` może wskazywać już inny element.
+    """
+    if isinstance(target, Event):
+        return {
+            "title": target.title,
+            "start": _iso(target.start),
+            "series_id": target.series_id,
+            "occurrence_date": _iso(target.occurrence_date),
+        }
+    return {
+        "title": target.title,
+        "scheduled_start": _iso(target.scheduled_start),
+        "deadline": _iso(target.deadline),
+    }
+
+
+def _check_fingerprint(expected: Any, target: Task | Event) -> None:
+    # Propozycje sprzed wprowadzenia odcisku nie mają go i nie są sprawdzane.
+    if expected is not None and expected != fingerprint(target):
+        raise ProposalError(TARGET_CHANGED)
+
+
 def _real_changes(fields: dict, schema, target) -> Any:
     """Patch bez pól równych bieżącym wartościom celu; pusty -> błąd."""
     patch = schema.model_validate(fields)
@@ -195,6 +243,12 @@ def _real_changes(fields: dict, schema, target) -> Any:
 def _build(db: Session, kind: str, args: Any) -> tuple[dict, int | None, str]:
     if not isinstance(args, dict):
         raise ProposalError("Argumenty propozycji muszą być obiektem")
+    if kind == IMPORT_KIND:
+        # Szkic z kodu odczytu zdjęć; pełna walidacja dopiero przy zatwierdzeniu,
+        # bo szkic może mieć pozycje do poprawienia przez użytkownika.
+        if not timetable_import.is_draft(args):
+            raise ProposalError("Nieprawidłowy szkic planu zajęć")
+        return args, None, timetable_import.summarize(args)
     if kind == "create_task":
         _check_fields(args, TaskCreate)
         payload = TaskCreate.model_validate(args).model_dump(mode="json")
@@ -263,6 +317,9 @@ def create_proposal(
 ) -> Proposal:
     """Zapisuje propozycję `pending` (commit); plan użytkownika się nie zmienia."""
     payload, target_id, summary = build_proposal(db, kind, args)
+    if kind in _TARGETED_KINDS:
+        target = db.get(_TARGETED_KINDS[kind], target_id)
+        payload = {**payload, FINGERPRINT_KEY: fingerprint(target)}
     proposal = Proposal(
         conversation_id=conversation_id,
         message_id=message_id,
@@ -296,26 +353,42 @@ def _claim(db: Session, proposal: Proposal, status: str) -> None:
     db.refresh(proposal)
 
 
-def _execute(db: Session, proposal: Proposal) -> None:
-    """Wykonuje zmianę na aktualnym stanie (flush, bez commitu)."""
+def _execute(db: Session, proposal: Proposal, draft: dict | None) -> int | None:
+    """Wykonuje zmianę na aktualnym stanie (flush, bez commitu).
+
+    Dla importu planu zajęć zwraca liczbę terminów zajęć, dla pozostałych `None`.
+    """
     kind, payload = proposal.kind, json.loads(proposal.payload)
+    expected = payload.pop(FINGERPRINT_KEY, None)
+    if kind == IMPORT_KIND:
+        if draft is not None:  # poprawiony szkic zastępuje odczytany
+            proposal.payload = json.dumps(draft, ensure_ascii=False)
+            proposal.summary = timetable_import.summarize(draft)
+            payload = draft
+        return timetable_import.replace_timetable(db, payload)
     if kind == "create_task":
         plan_changes.create_task(db, TaskCreate.model_validate(payload))
     elif kind == "update_task":
         task = _find_task(db, proposal.target_id)
+        _check_fingerprint(expected, task)
         plan_changes.update_task(db, task, TaskUpdate.model_validate(payload))
     elif kind == "delete_task":
-        plan_changes.delete_task(db, _find_task(db, proposal.target_id))
+        task = _find_task(db, proposal.target_id)
+        _check_fingerprint(expected, task)
+        plan_changes.delete_task(db, task)
     elif kind == "create_event":
         plan_changes.create_event(db, EventCreate.model_validate(payload))
     elif kind == "update_event":
         event = _find_event(db, proposal.target_id)
+        _check_fingerprint(expected, event)
         plan_changes.update_event(db, event, EventUpdate.model_validate(payload))
     elif kind == "delete_event":
-        plan_changes.delete_event(db, _find_event(db, proposal.target_id))
+        event = _find_event(db, proposal.target_id)
+        _check_fingerprint(expected, event)
+        plan_changes.delete_event(db, event)
     else:
-        # Punkt rozszerzenia: tu trafi `import_timetable` (osobne zadanie).
         raise ProposalError(f"Nieobsługiwany rodzaj propozycji: {kind}")
+    return None
 
 
 def apply_proposal(
@@ -326,33 +399,57 @@ def apply_proposal(
     Błąd w aktualnym stanie (np. usunięte zadanie) nie jest wyjątkiem: transakcja
     jest wycofywana, a propozycja dostaje `status="failed"` i polski `error`.
     Propozycja nie-`pending` -> `ProposalConflict`.
+
+    `override_payload` (poprawiony szkic) przyjmuje tylko `import_timetable`. Szkic
+    importu jest walidowany przed przejęciem propozycji: błąd -> `ProposalError`,
+    a propozycja zostaje `pending` do poprawienia. Import wykonuje się pod
+    `TIMETABLE_LOCK` aż do commitu; liczba terminów trafia do
+    `proposal.occurrences`. Błąd zapisu importu (np. bazy) wycofuje transakcję
+    i zgłasza `ProposalRetryable`: propozycja zostaje `pending`, więc ten sam
+    szkic można zatwierdzić ponownie.
     """
     if proposal.status != "pending":
         raise ProposalConflict(ALREADY_RESOLVED)
-    if override_payload is not None:
+    lock = nullcontext()
+    if proposal.kind == IMPORT_KIND:
+        draft = override_payload
+        if draft is None:
+            draft = json.loads(proposal.payload)
+        try:
+            timetable_import.validate_draft(draft)
+        except timetable_import.DraftInvalid as e:
+            raise ProposalError(str(e)) from e
+        lock = TIMETABLE_LOCK
+    elif override_payload is not None:
         raise ProposalError(
             "Poprawiona treść jest dozwolona tylko dla importu planu zajęć"
         )
-    proposal_id = proposal.id
-    _claim(db, proposal, "applied")
-    try:
-        _execute(db, proposal)
-    except ProposalError as e:
-        error = str(e)
-    except (ValidationError, RequestValidationError) as e:
-        error = _validation_message(e)
-    except (SQLAlchemyError, ValueError, TypeError, ArithmeticError):
-        error = "Nie udało się zastosować zmiany"
-    else:
+    proposal_id, kind = proposal.id, proposal.kind
+    with lock:
+        _claim(db, proposal, "applied")
+        try:
+            occurrences = _execute(db, proposal, override_payload)
+        except (ProposalError, timetable_import.DraftInvalid) as e:
+            error = str(e)
+        except (ValidationError, RequestValidationError) as e:
+            error = _validation_message(e)
+        except (SQLAlchemyError, ValueError, TypeError, ArithmeticError) as e:
+            if kind == IMPORT_KIND:
+                db.rollback()  # przywraca `pending` i poprzedni plan zajęć
+                raise ProposalRetryable(IMPORT_SAVE_FAILED) from e
+            error = "Nie udało się zastosować zmiany"
+        else:
+            db.commit()
+            # Atrybut tylko w pamięci (nie kolumna) dla odpowiedzi `apply`.
+            proposal.occurrences = occurrences
+            return proposal
+        db.rollback()
+        proposal = db.get(Proposal, proposal_id)
+        proposal.status = "failed"
+        proposal.error = error
+        proposal.resolved_at = datetime.now()
         db.commit()
         return proposal
-    db.rollback()
-    proposal = db.get(Proposal, proposal_id)
-    proposal.status = "failed"
-    proposal.error = error
-    proposal.resolved_at = datetime.now()
-    db.commit()
-    return proposal
 
 
 def reject_proposal(db: Session, proposal: Proposal) -> Proposal:

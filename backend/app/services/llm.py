@@ -57,6 +57,18 @@ class ChatModel(Protocol):
         ...
 
 
+class VisionModel(Protocol):
+    def extract_json(
+        self, *, prompt: str, images: list[tuple[bytes, str]], schema: dict
+    ) -> dict:
+        """Jedno zapytanie ze zdjęciami `(dane, typ MIME)`; odpowiedź w `schema`.
+
+        Zwraca obiekt JSON odpowiedzi. Błędy zgłasza wyjątkami `ModelError`
+        (odpowiedź, która nie jest obiektem JSON -> `ModelOutputInvalid`).
+        """
+        ...
+
+
 class ModelError(Exception):
     """Błąd modelu; `str(e)` to komunikat po polsku dla użytkownika."""
 
@@ -76,3 +88,9 @@ class ModelRateLimited(ModelError):
 
 class ModelUnavailable(ModelError):
     default_message = UNAVAILABLE_MESSAGE
+
+
+class ModelOutputInvalid(ModelError):
+    """Model odpowiedział, ale nie poprawnym obiektem JSON."""
+
+    default_message = "Model zwrócił nieprawidłową odpowiedź."

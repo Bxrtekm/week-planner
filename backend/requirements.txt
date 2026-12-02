@@ -113,6 +113,8 @@ pytest==9.2.0
     # via -r requirements.in
 python-dotenv==1.2.4
     # via -r requirements.in
+python-multipart==0.0.34
+    # via -r requirements.in
 pytokens==0.4.1
     # via black
 requests==2.34.2

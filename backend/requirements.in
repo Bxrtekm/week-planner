@@ -5,6 +5,7 @@ python-dotenv
 sqlalchemy
 alembic
 google-genai
+python-multipart
 
 # devtools
 pip-tools

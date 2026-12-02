@@ -5,10 +5,12 @@ import { saveErrorMessage } from '../../lib/forms.js'
 import { CLASS_FORMS, CLASS_WEEKS } from '../../lib/labels.js'
 import { shortTime } from '../../lib/timetable.js'
 
-const toForm = (item) => ({
+// W szkicu ze zdjęć (`draft`) brakująca forma i dzień zostają puste do wybrania,
+// zamiast po cichu przyjąć wartości domyślne.
+const toForm = (item, draft) => ({
   subject: item?.subject ?? '',
-  form: item?.form ?? 'lecture',
-  weekday: String(item?.weekday ?? 0),
+  form: item?.form ?? (draft && item ? '' : 'lecture'),
+  weekday: String(item?.weekday ?? (draft && item ? '' : 0)),
   start_time: shortTime(item?.start_time) || '08:00',
   end_time: shortTime(item?.end_time) || '09:30',
   weeks: item?.weeks ?? 'AB',
@@ -17,8 +19,9 @@ const toForm = (item) => ({
 })
 
 // `item` (obiekt z API) = edycja; `onSubmit(payload)` rzuca wyjątek przy błędzie API.
-export default function ClassFormModal({ item, onClose, onSubmit }) {
-  const [form, setForm] = useState(() => toForm(item))
+// `draft`: edycja pozycji szkicu ze zdjęć (forma i dzień mogą być do wybrania).
+export default function ClassFormModal({ item, draft = false, onClose, onSubmit }) {
+  const [form, setForm] = useState(() => toForm(item, draft))
   const [errors, setErrors] = useState([])
   const [pending, setPending] = useState(false)
   const set = (name) => (e) => setForm({ ...form, [name]: e.target.value })
@@ -27,6 +30,8 @@ export default function ClassFormModal({ item, onClose, onSubmit }) {
     e.preventDefault()
     const problems = []
     if (form.subject.trim() === '') problems.push('Przedmiot jest wymagany')
+    if (form.form === '') problems.push('Wybierz formę zajęć')
+    if (form.weekday === '') problems.push('Wybierz dzień tygodnia')
     if (!form.start_time || !form.end_time || form.end_time <= form.start_time) {
       problems.push('Koniec musi być po początku')
     }
@@ -67,6 +72,7 @@ export default function ClassFormModal({ item, onClose, onSubmit }) {
         <div className="grid grid-cols-2 gap-3">
           <Field label="Forma">
             <select className={INPUT_CLASS} value={form.form} onChange={set('form')}>
+              {draft && <option value="">— wybierz —</option>}
               {Object.entries(CLASS_FORMS).map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
@@ -76,6 +82,7 @@ export default function ClassFormModal({ item, onClose, onSubmit }) {
           </Field>
           <Field label="Dzień tygodnia">
             <select className={INPUT_CLASS} value={form.weekday} onChange={set('weekday')}>
+              {draft && <option value="">— wybierz —</option>}
               {WEEKDAY_NAMES.map((day, index) => (
                 <option key={day.short} value={index}>
                   {day.full}
