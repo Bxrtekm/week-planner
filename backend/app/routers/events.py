@@ -46,10 +46,16 @@ def create_event(payload: EventCreate, db: Session = Depends(get_db)):
 @router.patch("/{event_id}", response_model=EventRead)
 def update_event(event_id: int, payload: EventUpdate, db: Session = Depends(get_db)):
     event = _get_or_404(db, event_id)
-    merged = merge_patch(EventCreate, EventRead.model_validate(event), payload)
+    stored = EventRead.model_validate(event)
+    merged = merge_patch(EventCreate, stored, payload)
+    changed = merged.model_dump() != stored.model_dump(
+        include=set(EventCreate.model_fields)
+    )
     for field, value in merged.model_dump().items():
         setattr(event, field, value)
-    if event.series_id is not None:
+    # Termin z reguły odłącza się tylko przy faktycznej zmianie; „Zapisz” bez zmian
+    # zostawia go pod regułą (np. zmiana sali w zajęciach nadal go obejmie).
+    if event.series_id is not None and changed:
         event.is_detached = True
     db.commit()
     return event
