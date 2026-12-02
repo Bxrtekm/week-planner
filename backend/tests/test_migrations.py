@@ -18,6 +18,9 @@ def test_migrations_create_all_tables(db_url, monkeypatch):
         "semester_weeks",
         "calendar_exceptions",
         "class_series",
+        "conversations",
+        "chat_messages",
+        "proposals",
     }
 
 
