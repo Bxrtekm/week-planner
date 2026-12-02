@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import CalendarCard from '../components/CalendarCard.jsx'
 import ChatCard from '../components/ChatCard.jsx'
+import EventFormModal from '../components/EventFormModal.jsx'
 import StatTiles from '../components/StatTiles.jsx'
+import TaskFormModal from '../components/TaskFormModal.jsx'
 import { ApiError, apiGet, apiPatch } from '../lib/api.js'
 import { addDays, startOfWeek, toLocalDateString } from '../lib/dates.js'
+import { saveErrorMessage } from '../lib/forms.js'
 import { WEEK_LABELS } from '../lib/labels.js'
 import { toPlanItems, weekStats } from '../lib/planItems.js'
 
@@ -35,6 +38,8 @@ export default function PlanPage() {
   const [tasks, setTasks] = useState([])
   const [weeks, setWeeks] = useState([])
   const [error, setError] = useState(null)
+  // Otwarte okno formularza: { type: 'event' | 'task', value?: obiekt z API }.
+  const [modal, setModal] = useState(null)
 
   // Zakres jako napisy, żeby zależności efektu były stabilne.
   const todayWeekStart = toLocalDateString(startOfWeek(today))
@@ -63,25 +68,35 @@ export default function PlanPage() {
     setError(null)
   }, [])
 
-  const showLoadError = (loadError) =>
-    setError(`Nie udało się wczytać planu: ${loadError.message}`)
+  // Licznik zapytań: odpowiedź starszego wczytania nie nadpisuje nowszej
+  // (np. po zapisie formularza i jednoczesnej zmianie tygodnia).
+  const requestId = useRef(0)
 
-  // Przekazywane dalej (formularze z kolejnego tasku): ponowne wczytanie danych.
-  const refresh = () => fetchAll().then(apply).catch(showLoadError)
+  const refresh = useCallback(async () => {
+    const id = ++requestId.current
+    try {
+      const data = await fetchAll()
+      if (id === requestId.current) apply(data)
+    } catch (loadError) {
+      if (id === requestId.current) {
+        setError(`Nie udało się wczytać planu: ${loadError.message}`)
+      }
+    }
+  }, [fetchAll, apply])
 
   useEffect(() => {
-    let cancelled = false
+    const id = ++requestId.current
     fetchAll()
       .then((data) => {
-        if (!cancelled) apply(data)
+        if (id === requestId.current) apply(data)
       })
       .catch((loadError) => {
-        if (!cancelled) {
+        if (id === requestId.current) {
           setError(`Nie udało się wczytać planu: ${loadError.message}`)
         }
       })
     return () => {
-      cancelled = true
+      requestId.current += 1
     }
   }, [fetchAll, apply])
 
@@ -92,12 +107,14 @@ export default function PlanPage() {
 
   const shift = (direction) => setAnchor(addDays(anchor, direction * (view === 'day' ? 1 : 7)))
 
+  const closeModal = useCallback(() => setModal(null), [])
+
   const toggleTask = async (task) => {
     try {
       await apiPatch(`/tasks/${task.id}`, { status: task.status === 'done' ? 'todo' : 'done' })
       await refresh()
     } catch (toggleError) {
-      setError(`Nie udało się zapisać: ${toggleError.message}`)
+      setError(saveErrorMessage(toggleError))
     }
   }
 
@@ -123,12 +140,23 @@ export default function PlanPage() {
           onShift={shift}
           onToday={() => setAnchor(today)}
           onToggleTask={toggleTask}
-          onItemClick={() => {}}
-          onTaskClick={() => {}}
-          onAddEvent={() => {}}
-          onAddTask={() => {}}
+          onItemClick={(item) => setModal({ type: item.type, value: item.source })}
+          onTaskClick={(task) => setModal({ type: 'task', value: task })}
+          onAddEvent={() => setModal({ type: 'event' })}
+          onAddTask={() => setModal({ type: 'task' })}
         />
       </div>
+      {modal?.type === 'event' && (
+        <EventFormModal
+          event={modal.value}
+          defaultDate={anchor}
+          onClose={closeModal}
+          onSaved={refresh}
+        />
+      )}
+      {modal?.type === 'task' && (
+        <TaskFormModal task={modal.value} onClose={closeModal} onSaved={refresh} />
+      )}
     </div>
   )
 }

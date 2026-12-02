@@ -58,6 +58,9 @@ export function Modal({ open, title, onClose, children }) {
   )
 }
 
+export const INPUT_CLASS =
+  'w-full rounded-lg border border-border bg-white px-3 py-2 text-sm outline-none focus:border-primary'
+
 export function Field({ label, children }) {
   return (
     <label className="block space-y-1 text-sm">
