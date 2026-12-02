@@ -1,0 +1,315 @@
+"""Odczyt planu zajęć ze zdjęć: łączenie tygodni, szkic, endpoint i zatwierdzenie."""
+
+from datetime import datetime
+
+import pytest
+from sqlalchemy import func, select
+
+from app import config
+from app.main import app
+from app.models import CalendarException, ClassSeries, Event, Proposal, Task
+from app.routers.timetable_import import get_vision_model_dependency
+from app.services.llm import (
+    NOT_CONFIGURED_MESSAGE,
+    RATE_LIMITED_MESSAGE,
+    ModelOutputInvalid,
+    ModelRateLimited,
+)
+from app.services.timetable_import import IMPORT_SCHEMA, build_draft, merge_classes
+from tests.fakes import FakeVisionModel
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 32
+WEBP = b"RIFF\x00\x00\x00\x00WEBPVP8 " + b"\x00" * 32
+UNREADABLE = "Nie udało się odczytać planu ze zdjęć. Spróbuj wyraźniejszego zdjęcia."
+
+
+def _class(subject, weekday=0, start="08:00", end="09:30", room="101", **extra):
+    item = {
+        "subject": subject,
+        "form": "lecture",
+        "weekday": weekday,
+        "start_time": start,
+        "end_time": end,
+        "room": room,
+        "lecturer": "dr Kowalski",
+        "uncertain": False,
+    }
+    item.update(extra)
+    return item
+
+
+def _raw(classes_a, classes_b=None, **extra):
+    raw = {
+        "semester": {"name": "", "start_date": None, "end_date": None},
+        "week_labels": [],
+        "exceptions": [],
+        "classes_week_a": classes_a,
+        "classes_week_b": classes_b or [],
+    }
+    raw.update(extra)
+    return raw
+
+
+def _post(client, model, files):
+    app.dependency_overrides[get_vision_model_dependency] = lambda: model
+    try:
+        return client.post("/api/timetable-import", files=files)
+    finally:
+        app.dependency_overrides.clear()
+
+
+def _count(db, model, *where):
+    return db.scalar(select(func.count()).select_from(model).where(*where))
+
+
+# --- łączenie i szkic -------------------------------------------------------
+
+
+def test_merge_classes_marks_ab_a_and_b():
+    both = _class("Algebra")
+    only_a = _class("Fizyka", weekday=1)
+    only_b = _class("Chemia", weekday=2)
+    other_room = _class("Algebra", room="102")
+    merged = merge_classes([both, only_a], [dict(both), only_b, other_room])
+    weeks = {(c["subject"], c["room"]): c["weeks"] for c in merged}
+    assert weeks == {
+        ("Algebra", "101"): "AB",
+        ("Fizyka", "101"): "A",
+        ("Chemia", "101"): "B",
+        ("Algebra", "102"): "B",
+    }
+    assert len(merged) == 4
+
+
+def test_merge_without_week_b_marks_all_ab():
+    merged = merge_classes([_class("Algebra"), _class("Fizyka", weekday=1)], None)
+    assert [c["weeks"] for c in merged] == ["AB", "AB"]
+
+
+def test_build_draft_keeps_invalid_items_with_warning():
+    raw = _raw(
+        [
+            _class("Algebra", start="8:00", end="9:30"),
+            _class("Fizyka", weekday=9),
+            _class("Chemia", start="12:00", end="11:00"),
+            _class("Biologia", form="warsztaty"),
+        ],
+        semester={"name": "Zimowy", "start_date": "2026-10-01", "end_date": None},
+        exceptions=[
+            {"date": "2026-11-11", "kind": "day_off", "note": "Święto"},
+            {"date": "2026-11-12", "kind": "swap", "swap_weekday": None},
+        ],
+        week_labels=[{"week_start": "2026-10-05", "label": "C"}],
+    )
+    draft = build_draft(raw, has_week_b=False)
+    assert set(draft) == {
+        "semester",
+        "week_labels",
+        "exceptions",
+        "classes",
+        "warnings",
+    }
+    assert draft["semester"] == {
+        "name": "Zimowy",
+        "start_date": "2026-10-01",
+        "end_date": None,
+    }
+    classes = {c["subject"]: c for c in draft["classes"]}
+    assert len(classes) == 4
+    assert classes["Algebra"]["uncertain"] is False
+    assert classes["Algebra"]["start_time"] == "08:00:00"
+    assert classes["Algebra"]["weeks"] == "AB"
+    for subject in ("Fizyka", "Chemia", "Biologia"):
+        assert classes[subject]["uncertain"] is True
+    assert classes["Fizyka"]["weekday"] == 9
+    assert draft["exceptions"][0]["uncertain"] is False
+    assert draft["exceptions"][1]["uncertain"] is True
+    assert draft["week_labels"][0]["uncertain"] is True
+    warnings = " ".join(draft["warnings"])
+    for fragment in ("Fizyka", "Chemia", "Biologia", "2026-11-12", "2026-10-05"):
+        assert fragment in warnings
+    assert "daty semestru" in warnings
+
+
+# --- endpoint ---------------------------------------------------------------
+
+
+def test_import_creates_pending_proposal_with_draft(client, db):
+    raw = _raw([_class("Algebra"), _class("Fizyka", weekday=1)], [_class("Algebra")])
+    model = FakeVisionModel(raw)
+    files = {
+        "week_a": ("a.png", PNG, "image/png"),
+        "week_b": ("b.jpg", JPEG, "image/jpeg"),
+        "calendar": ("c.webp", WEBP, "image/webp"),
+    }
+    response = _post(client, model, files)
+    assert response.status_code == 201
+    body = response.json()
+    proposal = db.get(Proposal, body["proposal_id"])
+    assert proposal.kind == "import_timetable" and proposal.status == "pending"
+    assert proposal.message_id is None and proposal.conversation_id is None
+    weeks = {c["subject"]: c["weeks"] for c in body["draft"]["classes"]}
+    assert weeks == {"Algebra": "AB", "Fizyka": "A"}
+    call = model.calls[0]
+    assert call["images"] == [
+        (PNG, "image/png"),
+        (JPEG, "image/jpeg"),
+        (WEBP, "image/webp"),
+    ]
+    assert call["schema"] == IMPORT_SCHEMA
+    # Import nie zmienia planu, dopóki propozycja nie zostanie zatwierdzona.
+    assert _count(db, ClassSeries) == 0
+
+
+def test_import_rejects_wrong_type_and_size(client, db):
+    model = FakeVisionModel(_raw([_class("Algebra")]))
+    wrong = _post(client, model, {"week_a": ("a.gif", b"GIF89a" + PNG, "image/gif")})
+    assert wrong.status_code == 415
+    assert wrong.json()["detail"] == "Dozwolone formaty: JPG, PNG, WebP"
+    big = PNG + b"\x00" * (5 * 1024 * 1024)
+    files = {
+        "week_a": ("a.png", PNG, "image/png"),
+        "week_b": ("b.png", big, "image/png"),
+    }
+    too_big = _post(client, model, files)
+    assert too_big.status_code == 413
+    assert too_big.json()["detail"] == "Zdjęcie jest większe niż 5 MB"
+    assert model.calls == []
+    assert _count(db, Proposal) == 0
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        ModelOutputInvalid(),
+        {"semester": "zima", "classes_week_a": "brak"},
+        _raw([]),
+        _raw(["Algebra"]),
+    ],
+)
+def test_import_rejects_malformed_model_output(client, db, result):
+    response = _post(
+        client, FakeVisionModel(result), {"week_a": ("a.png", PNG, "image/png")}
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"] == UNREADABLE
+    assert _count(db, Proposal) == 0
+
+
+def test_import_without_key_returns_503(client, monkeypatch):
+    monkeypatch.setattr(config, "GEMINI_API_KEY", None)
+    response = client.post(
+        "/api/timetable-import", files={"week_a": ("a.png", PNG, "image/png")}
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"] == NOT_CONFIGURED_MESSAGE
+
+
+def test_import_rate_limited_returns_429(client):
+    response = _post(
+        client,
+        FakeVisionModel(ModelRateLimited()),
+        {"week_a": ("a.png", PNG, "image/png")},
+    )
+    assert response.status_code == 429
+    assert response.json()["detail"] == RATE_LIMITED_MESSAGE
+
+
+# --- zatwierdzenie ----------------------------------------------------------
+
+
+def _import(client):
+    response = _post(
+        client,
+        FakeVisionModel(_raw([_class("Szkic")])),
+        {"week_a": ("a.png", PNG, "image/png")},
+    )
+    assert response.status_code == 201
+    return response.json()
+
+
+def test_apply_import_replaces_timetable_and_keeps_manual_items(
+    client, db, class_occurrence
+):
+    semester, _ = class_occurrence
+    db.add(
+        CalendarException(
+            semester_id=semester.id, date=semester.start_date, kind="day_off"
+        )
+    )
+    manual = Event(
+        title="Dentysta", start=datetime(2026, 10, 6, 9), end=datetime(2026, 10, 6, 10)
+    )
+    task = Task(title="Referat", estimated_minutes=60)
+    db.add_all([manual, task])
+    db.commit()
+    imported = _import(client)
+
+    draft = dict(imported["draft"])
+    draft["semester"] = {
+        "name": "Zimowy 2026/27",
+        "start_date": "2026-10-05",
+        "end_date": "2026-10-18",
+    }
+    draft["week_labels"] = [
+        {"week_start": "2026-10-05", "label": "A", "uncertain": False}
+    ]
+    draft["exceptions"] = [
+        {
+            "date": "2026-10-14",
+            "kind": "day_off",
+            "note": "Rektorskie",
+            "uncertain": False,
+        }
+    ]
+    draft["classes"] = [
+        _class("Fizyka", weekday=0, weeks="A"),
+        _class("Chemia", weekday=2, start="10:00", end="11:30", weeks="AB"),
+    ]
+    response = client.post(
+        f"/api/proposals/{imported['proposal_id']}/apply", json={"payload": draft}
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "applied"
+    # Fizyka: tydzień A (5.10); Chemia: 7.10 i 14.10, ale 14.10 to dzień wolny.
+    assert body["occurrences"] == 2
+    assert body["payload"]["semester"]["name"] == "Zimowy 2026/27"
+
+    db.expire_all()
+    subjects = sorted(s.subject for s in db.scalars(select(ClassSeries)))
+    assert subjects == ["Chemia", "Fizyka"]
+    titles = sorted(e.title for e in db.scalars(select(Event)))
+    assert titles == ["Chemia (wykład)", "Dentysta", "Fizyka (wykład)"]
+    assert db.get(Task, task.id) is not None
+    exceptions = list(db.scalars(select(CalendarException)))
+    assert [(e.date.isoformat(), e.note) for e in exceptions] == [
+        ("2026-10-14", "Rektorskie")
+    ]
+    weeks = client.get("/api/semester/weeks").json()
+    assert [(w["week_start"], w["label"]) for w in weeks] == [
+        ("2026-10-05", "A"),
+        ("2026-10-12", "B"),
+    ]
+    assert client.get("/api/semester").json()["start_date"] == "2026-10-05"
+    again = client.post(f"/api/proposals/{imported['proposal_id']}/apply")
+    assert again.status_code == 409
+
+
+def test_apply_import_requires_semester_dates(client, db):
+    imported = _import(client)
+    url = f"/api/proposals/{imported['proposal_id']}/apply"
+    # Szkic z odczytu nie ma dat semestru (brak zdjęcia kalendarza).
+    response = client.post(url)
+    assert response.status_code == 422
+    assert "semester" in response.json()["detail"]
+    draft = dict(imported["draft"])
+    draft["semester"] = {"name": "Zimowy", "start_date": "2026-10-05", "end_date": None}
+    assert client.post(url, json={"payload": draft}).status_code == 422
+    draft["semester"]["end_date"] = "2026-10-18"
+    draft["classes"] = [_class("Algebra", form="warsztaty")]
+    assert client.post(url, json={"payload": draft}).status_code == 422
+    db.expire_all()
+    assert db.get(Proposal, imported["proposal_id"]).status == "pending"
+    assert _count(db, ClassSeries) == 0

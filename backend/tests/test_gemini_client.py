@@ -7,9 +7,15 @@ from google.genai import errors, types
 
 from app import config
 from app.services import gemini_client
-from app.services.gemini_client import GeminiChatModel, get_chat_model
+from app.services.gemini_client import (
+    GeminiChatModel,
+    GeminiVisionModel,
+    get_chat_model,
+    get_vision_model,
+)
 from app.services.llm import (
     ModelNotConfigured,
+    ModelOutputInvalid,
     ModelRateLimited,
     ModelUnavailable,
     TextDelta,
@@ -152,3 +158,72 @@ def test_get_chat_model_requires_key(monkeypatch):
     _fake_client(monkeypatch, [])
     monkeypatch.setattr(config, "GEMINI_API_KEY", "klucz-testowy")
     assert isinstance(get_chat_model(), GeminiChatModel)
+
+
+def _fake_vision_client(monkeypatch, response_or_error):
+    """Podstawia `genai.Client` z `generate_content`; zwraca listę zapytań."""
+    requests = []
+
+    def generate_content(**kwargs):
+        requests.append(kwargs)
+        if isinstance(response_or_error, Exception):
+            raise response_or_error
+        return response_or_error
+
+    client = SimpleNamespace(models=SimpleNamespace(generate_content=generate_content))
+    monkeypatch.setattr(gemini_client.genai, "Client", lambda **kwargs: client)
+    return requests
+
+
+def _json_response(text):
+    return types.GenerateContentResponse(
+        candidates=[
+            types.Candidate(
+                content=types.Content(role="model", parts=[types.Part(text=text)])
+            )
+        ]
+    )
+
+
+def test_vision_model_sends_images_and_schema(monkeypatch):
+    requests = _fake_vision_client(monkeypatch, _json_response('{"weekday": 3.0}'))
+    model = GeminiVisionModel("klucz-testowy", "gemini-test")
+    schema = {"type": "object", "properties": {"weekday": {"type": "integer"}}}
+
+    result = model.extract_json(
+        prompt="Odczytaj", images=[(b"png", "image/png")], schema=schema
+    )
+    assert result == {"weekday": 3}
+    request = requests[0]
+    assert request["model"] == "gemini-test"
+    parts = request["contents"][0].parts
+    assert parts[0].text == "Odczytaj"
+    assert parts[1].inline_data.data == b"png"
+    assert parts[1].inline_data.mime_type == "image/png"
+    assert request["config"].response_mime_type == "application/json"
+    assert request["config"].response_json_schema == schema
+
+
+@pytest.mark.parametrize(
+    "response, expected",
+    [
+        (_json_response("to nie JSON"), ModelOutputInvalid),
+        (_json_response("[1, 2]"), ModelOutputInvalid),
+        (errors.ClientError(429, {"error": {"message": "quota"}}), ModelRateLimited),
+        (ConnectionError("brak sieci"), ModelUnavailable),
+    ],
+)
+def test_vision_model_maps_errors(monkeypatch, response, expected):
+    _fake_vision_client(monkeypatch, response)
+    model = GeminiVisionModel("klucz-testowy", "gemini-test")
+    with pytest.raises(expected):
+        model.extract_json(prompt="", images=[], schema={})
+
+
+def test_get_vision_model_requires_key(monkeypatch):
+    monkeypatch.setattr(config, "GEMINI_API_KEY", None)
+    with pytest.raises(ModelNotConfigured):
+        get_vision_model()
+    _fake_vision_client(monkeypatch, None)
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "klucz-testowy")
+    assert isinstance(get_vision_model(), GeminiVisionModel)

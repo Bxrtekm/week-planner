@@ -21,6 +21,12 @@ class ProposalRead(BaseModel):
         return json.loads(value) if isinstance(value, str) else value
 
 
+class ProposalApplied(ProposalRead):
+    """Wynik `apply`; dla importu planu zajęć z liczbą terminów zajęć."""
+
+    occurrences: int | None = None
+
+
 class ProposalApply(BaseModel):
     """Opcjonalne ciało `apply`; poprawiony szkic dla `import_timetable`."""
 

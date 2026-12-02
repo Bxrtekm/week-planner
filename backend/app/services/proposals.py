@@ -5,6 +5,7 @@ dowolnie złe dane od modelu na `ProposalError` z polskim komunikatem.
 """
 
 import json
+from contextlib import nullcontext
 from datetime import datetime
 from typing import Any
 
@@ -18,9 +19,11 @@ from app.models import Event, Proposal, Task
 from app.schemas import merge_patch
 from app.schemas.events import EventCreate, EventRead, EventUpdate
 from app.schemas.tasks import TaskCreate, TaskRead, TaskUpdate
-from app.services import plan_changes
+from app.services import plan_changes, timetable_import
+from app.services.regeneration import TIMETABLE_LOCK
 
 ALREADY_RESOLVED = "Ta propozycja została już rozpatrzona"
+IMPORT_KIND = "import_timetable"
 
 _DAYS = ("pon", "wt", "śr", "czw", "pt", "sob", "nd")
 _PRIORITIES = {"low": "niski", "medium": "średni", "high": "wysoki"}
@@ -195,6 +198,12 @@ def _real_changes(fields: dict, schema, target) -> Any:
 def _build(db: Session, kind: str, args: Any) -> tuple[dict, int | None, str]:
     if not isinstance(args, dict):
         raise ProposalError("Argumenty propozycji muszą być obiektem")
+    if kind == IMPORT_KIND:
+        # Szkic z kodu odczytu zdjęć; pełna walidacja dopiero przy zatwierdzeniu,
+        # bo szkic może mieć pozycje do poprawienia przez użytkownika.
+        if not timetable_import.is_draft(args):
+            raise ProposalError("Nieprawidłowy szkic planu zajęć")
+        return args, None, timetable_import.summarize(args)
     if kind == "create_task":
         _check_fields(args, TaskCreate)
         payload = TaskCreate.model_validate(args).model_dump(mode="json")
@@ -296,9 +305,18 @@ def _claim(db: Session, proposal: Proposal, status: str) -> None:
     db.refresh(proposal)
 
 
-def _execute(db: Session, proposal: Proposal) -> None:
-    """Wykonuje zmianę na aktualnym stanie (flush, bez commitu)."""
+def _execute(db: Session, proposal: Proposal, draft: dict | None) -> int | None:
+    """Wykonuje zmianę na aktualnym stanie (flush, bez commitu).
+
+    Dla importu planu zajęć zwraca liczbę terminów zajęć, dla pozostałych `None`.
+    """
     kind, payload = proposal.kind, json.loads(proposal.payload)
+    if kind == IMPORT_KIND:
+        if draft is not None:  # poprawiony szkic zastępuje odczytany
+            proposal.payload = json.dumps(draft, ensure_ascii=False)
+            proposal.summary = timetable_import.summarize(draft)
+            payload = draft
+        return timetable_import.replace_timetable(db, payload)
     if kind == "create_task":
         plan_changes.create_task(db, TaskCreate.model_validate(payload))
     elif kind == "update_task":
@@ -314,8 +332,8 @@ def _execute(db: Session, proposal: Proposal) -> None:
     elif kind == "delete_event":
         plan_changes.delete_event(db, _find_event(db, proposal.target_id))
     else:
-        # Punkt rozszerzenia: tu trafi `import_timetable` (osobne zadanie).
         raise ProposalError(f"Nieobsługiwany rodzaj propozycji: {kind}")
+    return None
 
 
 def apply_proposal(
@@ -326,33 +344,52 @@ def apply_proposal(
     Błąd w aktualnym stanie (np. usunięte zadanie) nie jest wyjątkiem: transakcja
     jest wycofywana, a propozycja dostaje `status="failed"` i polski `error`.
     Propozycja nie-`pending` -> `ProposalConflict`.
+
+    `override_payload` (poprawiony szkic) przyjmuje tylko `import_timetable`. Szkic
+    importu jest walidowany przed przejęciem propozycji: błąd -> `ProposalError`,
+    a propozycja zostaje `pending` do poprawienia. Import wykonuje się pod
+    `TIMETABLE_LOCK` aż do commitu; liczba terminów trafia do
+    `proposal.occurrences`.
     """
     if proposal.status != "pending":
         raise ProposalConflict(ALREADY_RESOLVED)
-    if override_payload is not None:
+    lock = nullcontext()
+    if proposal.kind == IMPORT_KIND:
+        draft = override_payload
+        if draft is None:
+            draft = json.loads(proposal.payload)
+        try:
+            timetable_import.validate_draft(draft)
+        except timetable_import.DraftInvalid as e:
+            raise ProposalError(str(e)) from e
+        lock = TIMETABLE_LOCK
+    elif override_payload is not None:
         raise ProposalError(
             "Poprawiona treść jest dozwolona tylko dla importu planu zajęć"
         )
     proposal_id = proposal.id
-    _claim(db, proposal, "applied")
-    try:
-        _execute(db, proposal)
-    except ProposalError as e:
-        error = str(e)
-    except (ValidationError, RequestValidationError) as e:
-        error = _validation_message(e)
-    except (SQLAlchemyError, ValueError, TypeError, ArithmeticError):
-        error = "Nie udało się zastosować zmiany"
-    else:
+    with lock:
+        _claim(db, proposal, "applied")
+        try:
+            occurrences = _execute(db, proposal, override_payload)
+        except (ProposalError, timetable_import.DraftInvalid) as e:
+            error = str(e)
+        except (ValidationError, RequestValidationError) as e:
+            error = _validation_message(e)
+        except (SQLAlchemyError, ValueError, TypeError, ArithmeticError):
+            error = "Nie udało się zastosować zmiany"
+        else:
+            db.commit()
+            # Atrybut tylko w pamięci (nie kolumna) dla odpowiedzi `apply`.
+            proposal.occurrences = occurrences
+            return proposal
+        db.rollback()
+        proposal = db.get(Proposal, proposal_id)
+        proposal.status = "failed"
+        proposal.error = error
+        proposal.resolved_at = datetime.now()
         db.commit()
         return proposal
-    db.rollback()
-    proposal = db.get(Proposal, proposal_id)
-    proposal.status = "failed"
-    proposal.error = error
-    proposal.resolved_at = datetime.now()
-    db.commit()
-    return proposal
 
 
 def reject_proposal(db: Session, proposal: Proposal) -> Proposal:

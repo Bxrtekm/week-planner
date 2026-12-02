@@ -1,9 +1,12 @@
 """Model czatu na Google Gemini (`google-genai`).
 
 Wywoływanie funkcji jest ręczne (pętlę prowadzi `services/assistant.py`), odpowiedź
-przychodzi strumieniem. Każdy błąd zapytania zamienia się na `ModelError`.
+przychodzi strumieniem. Odczyt zdjęć (`GeminiVisionModel`) to jedno zapytanie z
+odpowiedzią w zadanym schemacie JSON. Każdy błąd zapytania zamienia się na
+`ModelError`.
 """
 
+import json
 import logging
 import uuid
 from collections.abc import Iterator
@@ -17,11 +20,13 @@ from app.services.llm import (
     ChatModel,
     ModelError,
     ModelNotConfigured,
+    ModelOutputInvalid,
     ModelRateLimited,
     ModelUnavailable,
     TextDelta,
     ToolCall,
     ToolSpec,
+    VisionModel,
 )
 
 logger = logging.getLogger(__name__)
@@ -158,3 +163,48 @@ def get_chat_model() -> ChatModel:
     if not config.GEMINI_API_KEY:
         raise ModelNotConfigured()
     return GeminiChatModel(config.GEMINI_API_KEY, config.GEMINI_MODEL)
+
+
+class GeminiVisionModel:
+    def __init__(self, api_key: str, model: str):
+        self._client = genai.Client(
+            api_key=api_key, http_options=types.HttpOptions(timeout=TIMEOUT_MS)
+        )
+        self._model = model
+
+    def extract_json(
+        self, *, prompt: str, images: list[tuple[bytes, str]], schema: dict
+    ) -> dict:
+        parts = [types.Part(text=prompt)]
+        parts += [
+            types.Part.from_bytes(data=data, mime_type=mime_type)
+            for data, mime_type in images
+        ]
+        request_config = types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_json_schema=schema,
+        )
+        try:
+            response = self._client.models.generate_content(
+                model=self._model,
+                contents=[types.Content(role="user", parts=parts)],
+                config=request_config,
+            )
+            text = response.text
+        except Exception as e:  # API, sieć
+            logger.warning("Odczyt zdjęć przez Gemini nie powiódł się: %r", e)
+            raise map_error(e) from e
+        try:
+            result = json.loads(text or "")
+        except ValueError as e:
+            raise ModelOutputInvalid() from e
+        if not isinstance(result, dict):
+            raise ModelOutputInvalid()
+        return _integers(result)
+
+
+def get_vision_model() -> VisionModel:
+    """Model odczytu zdjęć z ustawień; bez klucza -> `ModelNotConfigured`."""
+    if not config.GEMINI_API_KEY:
+        raise ModelNotConfigured()
+    return GeminiVisionModel(config.GEMINI_API_KEY, config.GEMINI_MODEL)

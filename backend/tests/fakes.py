@@ -31,3 +31,23 @@ class FakeChatModel:
             if isinstance(item, Exception):
                 raise item
             yield item
+
+
+class FakeVisionModel:
+    """Model odczytu zdjęć zwracający zadany słownik albo rzucający wyjątek.
+
+    Każde wywołanie zapisuje w `calls` otrzymane dane
+    (`{"prompt", "images", "schema"}`).
+    """
+
+    def __init__(self, result: dict | Exception):
+        self.result = result
+        self.calls: list[dict] = []
+
+    def extract_json(
+        self, *, prompt: str, images: list[tuple[bytes, str]], schema: dict
+    ) -> dict:
+        self.calls.append({"prompt": prompt, "images": list(images), "schema": schema})
+        if isinstance(self.result, Exception):
+            raise self.result
+        return copy.deepcopy(self.result)

@@ -1,4 +1,3 @@
-import threading
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -20,14 +19,13 @@ from app.schemas.semester import (
     WeekRead,
     WeekUpdate,
 )
-from app.services.regeneration import regenerate_occurrences, sync_week_labels
+from app.services.regeneration import (
+    TIMETABLE_LOCK,
+    regenerate_occurrences,
+    sync_week_labels,
+)
 
 router = APIRouter(prefix="/semester", tags=["semester"])
-
-# Zmiany planu zajęć razem z przeliczeniem terminów wykonują się po jednej. Bez tego
-# dwa równoczesne żądania (np. szybkie klikanie kafelków tygodni) czytają te same
-# stare terminy i oba wstawiają ich komplet, więc każdy termin jest dwa razy.
-_timetable_lock = threading.Lock()
 
 
 def _current_semester(db: Session) -> Semester | None:
@@ -79,7 +77,7 @@ def get_semester(db: Session = Depends(get_db)):
 
 @router.put("")
 def put_semester(payload: SemesterWrite, db: Session = Depends(get_db)):
-    with _timetable_lock:
+    with TIMETABLE_LOCK:
         semester = _current_semester(db)
         if semester is None:
             semester = Semester(**payload.model_dump())
@@ -105,7 +103,7 @@ def list_weeks(db: Session = Depends(get_db)):
 
 @router.patch("/weeks/{week_start}")
 def update_week(week_start: date, payload: WeekUpdate, db: Session = Depends(get_db)):
-    with _timetable_lock:
+    with TIMETABLE_LOCK:
         semester = _require_semester(db)
         week = db.scalars(
             select(SemesterWeek).where(
@@ -134,7 +132,7 @@ def list_exceptions(db: Session = Depends(get_db)):
 
 @router.post("/exceptions", status_code=201)
 def create_exception(payload: ExceptionCreate, db: Session = Depends(get_db)):
-    with _timetable_lock:
+    with TIMETABLE_LOCK:
         semester = _require_semester(db)
         _check_in_semester(semester, payload.date)
         _check_unique_date(db, semester, payload.date)
@@ -148,7 +146,7 @@ def create_exception(payload: ExceptionCreate, db: Session = Depends(get_db)):
 def update_exception(
     exception_id: int, payload: ExceptionUpdate, db: Session = Depends(get_db)
 ):
-    with _timetable_lock:
+    with TIMETABLE_LOCK:
         semester = _require_semester(db)
         item = _get_exception_or_404(db, exception_id)
         stored = ExceptionRead.model_validate(item)
@@ -163,7 +161,7 @@ def update_exception(
 
 @router.delete("/exceptions/{exception_id}")
 def delete_exception(exception_id: int, db: Session = Depends(get_db)):
-    with _timetable_lock:
+    with TIMETABLE_LOCK:
         semester = _require_semester(db)
         item = _get_exception_or_404(db, exception_id)
         db.delete(item)
@@ -187,7 +185,7 @@ def list_classes(db: Session = Depends(get_db)):
 
 @router.post("/classes", status_code=201)
 def create_class(payload: ClassCreate, db: Session = Depends(get_db)):
-    with _timetable_lock:
+    with TIMETABLE_LOCK:
         semester = _require_semester(db)
         item = ClassSeries(semester_id=semester.id, **payload.model_dump())
         db.add(item)
@@ -197,7 +195,7 @@ def create_class(payload: ClassCreate, db: Session = Depends(get_db)):
 
 @router.patch("/classes/{class_id}")
 def update_class(class_id: int, payload: ClassUpdate, db: Session = Depends(get_db)):
-    with _timetable_lock:
+    with TIMETABLE_LOCK:
         semester = _require_semester(db)
         item = _get_class_or_404(db, class_id)
         merged = merge_patch(ClassCreate, ClassRead.model_validate(item), payload)
@@ -209,7 +207,7 @@ def update_class(class_id: int, payload: ClassUpdate, db: Session = Depends(get_
 
 @router.delete("/classes/{class_id}")
 def delete_class(class_id: int, db: Session = Depends(get_db)):
-    with _timetable_lock:
+    with TIMETABLE_LOCK:
         semester = _require_semester(db)
         item = _get_class_or_404(db, class_id)
         db.delete(item)

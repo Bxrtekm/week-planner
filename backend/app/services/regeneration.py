@@ -4,6 +4,8 @@ Funkcje tylko wysyłają zmiany do bazy (`flush`), nie zatwierdzają transakcji:
 robi to wywołujący, razem ze zmianą, która wymusiła przeliczenie.
 """
 
+import threading
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -20,6 +22,12 @@ from app.services.timetable import (
     default_week_labels,
     generate_occurrences,
 )
+
+# Zmiany planu zajęć razem z przeliczeniem terminów wykonują się po jednej (blokadę
+# trzyma się aż do commitu). Bez tego dwa równoczesne żądania (np. szybkie klikanie
+# kafelków tygodni) czytają te same stare terminy i oba wstawiają ich komplet, więc
+# każdy termin jest dwa razy.
+TIMETABLE_LOCK = threading.Lock()
 
 FORM_LABELS = {
     "lecture": "wykład",
