@@ -18,12 +18,7 @@ def upgrade() -> None:
     op.create_table(
         "conversations",
         sa.Column("id", sa.Integer(), primary_key=True),
-        sa.Column(
-            "created_at",
-            sa.DateTime(),
-            nullable=False,
-            server_default=sa.func.current_timestamp(),
-        ),
+        sa.Column("created_at", sa.DateTime(), nullable=False),
     )
     op.create_table(
         "chat_messages",
@@ -36,12 +31,7 @@ def upgrade() -> None:
         ),
         sa.Column("role", sa.String(), nullable=False),
         sa.Column("content", sa.Text(), nullable=False),
-        sa.Column(
-            "created_at",
-            sa.DateTime(),
-            nullable=False,
-            server_default=sa.func.current_timestamp(),
-        ),
+        sa.Column("created_at", sa.DateTime(), nullable=False),
         sa.CheckConstraint(
             "role IN ('user', 'assistant')", name="ck_chat_messages_role"
         ),
@@ -65,12 +55,7 @@ def upgrade() -> None:
         sa.Column("summary", sa.Text(), nullable=False),
         sa.Column("status", sa.String(), nullable=False, server_default="pending"),
         sa.Column("error", sa.Text()),
-        sa.Column(
-            "created_at",
-            sa.DateTime(),
-            nullable=False,
-            server_default=sa.func.current_timestamp(),
-        ),
+        sa.Column("created_at", sa.DateTime(), nullable=False),
         sa.Column("resolved_at", sa.DateTime()),
         sa.CheckConstraint(
             "kind IN ('create_task', 'update_task', 'delete_task', "
