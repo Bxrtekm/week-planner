@@ -95,6 +95,7 @@ export default function TimetablePage() {
       const data = await fetchAll()
       apply(data)
       setLoadError(null)
+      setErrors({})
       setMessage(formatOccurrences(occurrences, data.semester.end_date))
     } catch (error) {
       setLoadError(

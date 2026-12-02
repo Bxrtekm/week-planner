@@ -8,6 +8,7 @@ import {
   draftWarnings,
   semesterIncomplete,
   validateImportFile,
+  weekWarnings,
 } from './importDraft.js'
 
 const MB = 1024 * 1024
@@ -256,5 +257,61 @@ describe('semesterIncomplete', () => {
     expect(semesterIncomplete({ ...ok, name: '  ' })).toBe(true)
     expect(semesterIncomplete({ ...ok, end_date: '' })).toBe(true)
     expect(semesterIncomplete({ ...ok, end_date: '2026-09-01' })).toBe(true)
+  })
+})
+
+describe('weekWarnings', () => {
+  const semester = { name: 'X', start_date: '2026-10-01', end_date: '2027-01-31' }
+  const week = (week_start, label = 'A') => ({ week_start, label, uncertain: false })
+
+  it('poprawne tygodnie nie mają ⚠ (także tydzień z początkiem semestru)', () => {
+    expect(weekWarnings([week('2026-09-28'), week('2027-01-25', 'B')], semester)).toEqual([
+      false,
+      false,
+    ])
+  })
+
+  it('tydzień, który nie zaczyna się w poniedziałek', () => {
+    expect(weekWarnings([week('2026-10-07')], semester)).toEqual([true])
+  })
+
+  it('tydzień poza semestrem', () => {
+    expect(weekWarnings([week('2026-09-21'), week('2027-02-01')], semester)).toEqual([
+      true,
+      true,
+    ])
+  })
+
+  it('ten sam tydzień kilka razy', () => {
+    expect(weekWarnings([week('2026-10-05'), week('2026-10-05', 'B')], semester)).toEqual([
+      true,
+      true,
+    ])
+  })
+
+  it('brak daty albo etykiety', () => {
+    expect(weekWarnings([week(null), week('jutro'), week('2026-10-12', null)], semester)).toEqual(
+      [true, true, true],
+    )
+  })
+
+  it('bez dat semestru zakres nie jest sprawdzany', () => {
+    expect(weekWarnings([week('2020-01-06')], { name: '', start_date: '', end_date: '' })).toEqual(
+      [false],
+    )
+  })
+
+  it('zależy od bieżącego stanu, a nie od flagi z odczytu', () => {
+    expect(weekWarnings([{ ...week('2026-10-05'), uncertain: true }], semester)).toEqual([false])
+  })
+
+  it('draftWarnings liczy tygodnie z ⚠ wyliczone z bieżących dat semestru', () => {
+    const draft = {
+      semester: { ...semester, end_date: '2026-10-31' },
+      week_labels: [week('2026-11-02'), week('2026-10-05')],
+      exceptions: [],
+      classes: [],
+    }
+    expect(draftWarnings(draft)).toBe(1)
   })
 })

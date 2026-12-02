@@ -1,5 +1,6 @@
 // Szkic planu zajęć odczytany ze zdjęć: walidacja plików i zamiana szkicu na postać
 // do edycji (godziny `HH:MM`, puste teksty `''`) i z powrotem na treść dla API.
+import { addDays, parseLocalDate, toLocalDateString } from './dates.js'
 import { CLASS_FORMS, CLASS_WEEKS, EXCEPTION_KINDS, WEEK_LABELS } from './labels.js'
 
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -129,13 +130,33 @@ export function semesterIncomplete(semester) {
   return end < start
 }
 
+// Poniedziałek tygodnia, w którym jest `value` (`YYYY-MM-DD`).
+const mondayOf = (value) => {
+  const date = parseLocalDate(value)
+  return toLocalDateString(addDays(date, -((date.getDay() + 6) % 7)))
+}
+
+// ⚠ dla tygodni liczone z bieżącego stanu (jak walidacja backendu przy zatwierdzeniu):
+// brak daty lub etykiety, nie poniedziałek, poza semestrem albo powtórzony tydzień.
+// Flaga `uncertain` z odczytu jest pomijana: te same błędy wykrywa się tutaj.
+export function weekWarnings(weeks, semester) {
+  const hasRange = isIsoDate(semester?.start_date) && isIsoDate(semester?.end_date)
+  const first = hasRange ? mondayOf(semester.start_date) : null
+  const counts = new Map()
+  for (const week of weeks) counts.set(week.week_start, (counts.get(week.week_start) ?? 0) + 1)
+  return weeks.map((week) => {
+    const start = week.week_start
+    if (!isIsoDate(start) || !Object.hasOwn(WEEK_LABELS, week.label)) return true
+    if (mondayOf(start) !== start) return true
+    if (hasRange && (start < first || start > semester.end_date)) return true
+    return counts.get(start) > 1
+  })
+}
+
 // Liczba pozycji ⚠ do sprawdzenia (niepełny semestr liczy się jako jedna).
 export function draftWarnings(draft) {
-  const items = [
-    ...(draft.week_labels ?? []),
-    ...(draft.exceptions ?? []),
-    ...(draft.classes ?? []),
-  ]
+  const weeks = weekWarnings(draft.week_labels ?? [], draft.semester).filter(Boolean).length
+  const items = [...(draft.exceptions ?? []), ...(draft.classes ?? [])]
   const flagged = items.filter((item) => item.uncertain === true).length
-  return flagged + (semesterIncomplete(draft.semester) ? 1 : 0)
+  return weeks + flagged + (semesterIncomplete(draft.semester) ? 1 : 0)
 }

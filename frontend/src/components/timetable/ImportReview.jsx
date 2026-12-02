@@ -10,6 +10,7 @@ import {
   exceptionToForm,
   isIsoDate,
   semesterIncomplete,
+  weekWarnings,
 } from '../../lib/importDraft.js'
 import {
   CLASS_FORMS,
@@ -62,13 +63,7 @@ export default function ImportReview({ proposalId, draft: initialDraft, onCancel
   const cycleWeek = (index) =>
     update('week_labels', (weeks) =>
       weeks.map((week, i) =>
-        i === index
-          ? {
-              ...week,
-              label: week.label ? nextWeekLabel(week.label) : 'A',
-              uncertain: week.uncertain && !isIsoDate(week.week_start),
-            }
-          : week,
+        i === index ? { ...week, label: week.label ? nextWeekLabel(week.label) : 'A' } : week,
       ),
     )
 
@@ -100,6 +95,7 @@ export default function ImportReview({ proposalId, draft: initialDraft, onCancel
 
   const warnings = draftWarnings(draft)
   const semesterWarning = semesterIncomplete(draft.semester)
+  const weekFlags = weekWarnings(draft.week_labels, draft.semester)
 
   return (
     <div className="space-y-4">
@@ -166,7 +162,9 @@ export default function ImportReview({ proposalId, draft: initialDraft, onCancel
         <h2 className="mb-1 text-lg font-semibold">2. Tygodnie A/B</h2>
         <p className="mb-3 text-sm text-muted">
           Kliknij kafelek, aby przełączyć tydzień: A, B, wolny. Tygodnie, których tu nie
-          ma, zostaną ustawione na przemian A i B.
+          ma, zostaną ustawione na przemian A i B. ⚠ oznacza tydzień, który nie zaczyna
+          się w poniedziałek, jest poza semestrem albo się powtarza — popraw semestr albo
+          usuń tydzień.
         </p>
         {draft.week_labels.length === 0 ? (
           <p className="text-sm text-muted">Brak tygodni w odczytanym planie.</p>
@@ -180,10 +178,10 @@ export default function ImportReview({ proposalId, draft: initialDraft, onCancel
                   onClick={() => cycleWeek(index)}
                   className={`w-full rounded-lg border px-2 py-2 text-center text-sm transition hover:opacity-80 disabled:cursor-wait disabled:opacity-60 ${
                     WEEK_TILE_CLASSES[week.label] ?? 'border-gray-300 bg-white text-gray-700'
-                  } ${week.uncertain ? 'ring-2 ring-amber-400' : ''}`}
+                  } ${weekFlags[index] ? 'ring-2 ring-amber-400' : ''}`}
                 >
                   <span className="block text-base font-semibold">
-                    {week.uncertain && '⚠ '}
+                    {weekFlags[index] && '⚠ '}
                     {WEEK_TILE_LABELS[week.label] ?? '?'}
                   </span>
                   <span className="block text-xs">
@@ -192,16 +190,14 @@ export default function ImportReview({ proposalId, draft: initialDraft, onCancel
                       : String(week.week_start ?? '—')}
                   </span>
                 </button>
-                {week.uncertain && (
-                  <button
-                    type="button"
-                    disabled={pending}
-                    onClick={() => update('week_labels', removeAt(index))}
-                    className="w-full text-xs text-muted hover:text-foreground"
-                  >
-                    Usuń
-                  </button>
-                )}
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => update('week_labels', removeAt(index))}
+                  className="w-full text-xs text-muted hover:text-foreground"
+                >
+                  Usuń
+                </button>
               </div>
             ))}
           </div>
@@ -342,6 +338,7 @@ export default function ImportReview({ proposalId, draft: initialDraft, onCancel
 
       {editingClass && (
         <ClassFormModal
+          draft
           item={editingClass.index === null ? null : draft.classes[editingClass.index]}
           onClose={() => setEditingClass(null)}
           onSubmit={(payload) =>
