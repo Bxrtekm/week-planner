@@ -29,4 +29,10 @@ export const EXCEPTION_KINDS = { day_off: 'dzień wolny', swap: 'zamiana' }
 // Krótkie nazwy na kafelkach tygodni
 export const WEEK_TILE_LABELS = { A: 'A', B: 'B', off: 'wolny' }
 
+export const WEEK_TILE_CLASSES = {
+  A: 'border-blue-300 bg-blue-100 text-blue-900',
+  B: 'border-teal-300 bg-teal-100 text-teal-900',
+  off: 'border-gray-300 bg-gray-100 text-gray-500',
+}
+
 export const WEEK_LABELS = { A: 'tydzień A', B: 'tydzień B', off: 'wolny' }

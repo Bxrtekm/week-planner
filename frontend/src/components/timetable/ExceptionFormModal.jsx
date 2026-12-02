@@ -4,15 +4,16 @@ import { WEEKDAY_NAMES } from '../../lib/dates.js'
 import { saveErrorMessage } from '../../lib/forms.js'
 import { EXCEPTION_KINDS } from '../../lib/labels.js'
 
+// `item` = edycja istniejącego wyjątku (np. w szkicu ze zdjęć);
 // `onSubmit(payload)` rzuca wyjątek przy błędzie API.
-export default function ExceptionFormModal({ semester, onClose, onSubmit }) {
-  const [form, setForm] = useState({
-    date: '',
-    kind: 'day_off',
-    swap_weekday: '0',
-    swap_week_label: 'A',
-    note: '',
-  })
+export default function ExceptionFormModal({ semester, item, onClose, onSubmit }) {
+  const [form, setForm] = useState(() => ({
+    date: item?.date ?? '',
+    kind: item?.kind ?? 'day_off',
+    swap_weekday: String(item?.swap_weekday ?? 0),
+    swap_week_label: item?.swap_week_label ?? 'A',
+    note: item?.note ?? '',
+  }))
   const [errors, setErrors] = useState([])
   const [pending, setPending] = useState(false)
   const set = (name) => (e) => setForm({ ...form, [name]: e.target.value })
@@ -21,7 +22,11 @@ export default function ExceptionFormModal({ semester, onClose, onSubmit }) {
     e.preventDefault()
     const problems = []
     if (!form.date) problems.push('Data jest wymagana')
-    else if (form.date < semester.start_date || form.date > semester.end_date) {
+    else if (
+      semester?.start_date &&
+      semester?.end_date &&
+      (form.date < semester.start_date || form.date > semester.end_date)
+    ) {
       problems.push('Data musi być w zakresie semestru')
     }
     setErrors(problems)
@@ -43,7 +48,7 @@ export default function ExceptionFormModal({ semester, onClose, onSubmit }) {
   }
 
   return (
-    <Modal open title="Nowy wyjątek" onClose={onClose}>
+    <Modal open title={item ? 'Edytuj wyjątek' : 'Nowy wyjątek'} onClose={onClose}>
       <form className="space-y-3" onSubmit={submit} noValidate>
         <Field label="Data">
           <input

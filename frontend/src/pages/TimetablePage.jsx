@@ -4,6 +4,8 @@ import SemesterSection from '../components/timetable/SemesterSection.jsx'
 import WeeksSection from '../components/timetable/WeeksSection.jsx'
 import ExceptionsSection from '../components/timetable/ExceptionsSection.jsx'
 import ClassesSection from '../components/timetable/ClassesSection.jsx'
+import ImportPhotosModal from '../components/timetable/ImportPhotosModal.jsx'
+import ImportReview from '../components/timetable/ImportReview.jsx'
 import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from '../lib/api.js'
 import { saveErrorMessage } from '../lib/forms.js'
 import { formatOccurrences } from '../lib/timetable.js'
@@ -29,6 +31,9 @@ export default function TimetablePage() {
   const [message, setMessage] = useState(null)
   const [errors, setErrors] = useState({})
   const [pending, setPending] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
+  // Szkic ze zdjęć do zatwierdzenia: `{ proposal_id, draft }` albo `null`
+  const [review, setReview] = useState(null)
 
   const apply = useCallback((data) => {
     setSemester(data.semester)
@@ -77,6 +82,29 @@ export default function TimetablePage() {
     }
   }
 
+  const startReview = (result) => {
+    setImportOpen(false)
+    setMessage(null)
+    setReview(result)
+  }
+
+  // Po zatwierdzeniu szkicu: powrót do zwykłego widoku z nowym planem.
+  const finishImport = async (occurrences) => {
+    setReview(null)
+    try {
+      const data = await fetchAll()
+      apply(data)
+      setLoadError(null)
+      setMessage(formatOccurrences(occurrences, data.semester.end_date))
+    } catch (error) {
+      setLoadError(
+        error instanceof TypeError
+          ? 'Brak połączenia z aplikacją'
+          : `Nie udało się wczytać planu zajęć: ${error.message}`,
+      )
+    }
+  }
+
   if (!loaded) return <p className="text-muted">Wczytywanie…</p>
 
   const noSemester = semester === null
@@ -88,8 +116,12 @@ export default function TimetablePage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">Plan zajęć</h1>
-        <Button variant="outline" disabled>
-          📷 Wczytaj ze zdjęć (wkrótce)
+        <Button
+          variant="outline"
+          disabled={pending || review !== null}
+          onClick={() => setImportOpen(true)}
+        >
+          📷 Wczytaj ze zdjęć
         </Button>
       </div>
       {loadError && (
@@ -102,48 +134,63 @@ export default function TimetablePage() {
           {message}
         </p>
       )}
-      <SemesterSection
-        key={semesterKey}
-        semester={semester}
-        pending={pending}
-        error={errors.semester}
-        onSave={(body) => mutate('semester', () => apiPut('/semester', body))}
-      />
-      <WeeksSection
-        weeks={weeks}
-        disabled={noSemester}
-        pending={pending}
-        error={errors.weeks}
-        onChange={(weekStart, label) =>
-          mutate('weeks', () => apiPatch(`/semester/weeks/${weekStart}`, { label }))
-        }
-      />
-      <ExceptionsSection
-        semester={semester}
-        exceptions={exceptions}
-        disabled={noSemester}
-        pending={pending}
-        error={errors.exceptions}
-        onCreate={(body) =>
-          mutate('exceptions', () => apiPost('/semester/exceptions', body), { rethrow: true })
-        }
-        onDelete={(exc) =>
-          mutate('exceptions', () => apiDelete(`/semester/exceptions/${exc.id}`))
-        }
-      />
-      <ClassesSection
-        classes={classes}
-        disabled={noSemester}
-        pending={pending}
-        error={errors.classes}
-        onCreate={(body) =>
-          mutate('classes', () => apiPost('/semester/classes', body), { rethrow: true })
-        }
-        onUpdate={(id, body) =>
-          mutate('classes', () => apiPatch(`/semester/classes/${id}`, body), { rethrow: true })
-        }
-        onDelete={(item) => mutate('classes', () => apiDelete(`/semester/classes/${item.id}`))}
-      />
+      {importOpen && (
+        <ImportPhotosModal onClose={() => setImportOpen(false)} onRead={startReview} />
+      )}
+      {review ? (
+        <ImportReview
+          key={review.proposal_id}
+          proposalId={review.proposal_id}
+          draft={review.draft}
+          onCancel={() => setReview(null)}
+          onApplied={finishImport}
+        />
+      ) : (
+        <>
+          <SemesterSection
+            key={semesterKey}
+            semester={semester}
+            pending={pending}
+            error={errors.semester}
+            onSave={(body) => mutate('semester', () => apiPut('/semester', body))}
+          />
+          <WeeksSection
+            weeks={weeks}
+            disabled={noSemester}
+            pending={pending}
+            error={errors.weeks}
+            onChange={(weekStart, label) =>
+              mutate('weeks', () => apiPatch(`/semester/weeks/${weekStart}`, { label }))
+            }
+          />
+          <ExceptionsSection
+            semester={semester}
+            exceptions={exceptions}
+            disabled={noSemester}
+            pending={pending}
+            error={errors.exceptions}
+            onCreate={(body) =>
+              mutate('exceptions', () => apiPost('/semester/exceptions', body), { rethrow: true })
+            }
+            onDelete={(exc) =>
+              mutate('exceptions', () => apiDelete(`/semester/exceptions/${exc.id}`))
+            }
+          />
+          <ClassesSection
+            classes={classes}
+            disabled={noSemester}
+            pending={pending}
+            error={errors.classes}
+            onCreate={(body) =>
+              mutate('classes', () => apiPost('/semester/classes', body), { rethrow: true })
+            }
+            onUpdate={(id, body) =>
+              mutate('classes', () => apiPatch(`/semester/classes/${id}`, body), { rethrow: true })
+            }
+            onDelete={(item) => mutate('classes', () => apiDelete(`/semester/classes/${item.id}`))}
+          />
+        </>
+      )}
     </div>
   )
 }
