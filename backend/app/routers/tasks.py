@@ -1,7 +1,6 @@
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -23,10 +22,7 @@ def _get_or_404(db: Session, task_id: int) -> Task:
 def list_tasks(
     status: Literal["todo", "done"] | None = None, db: Session = Depends(get_db)
 ):
-    query = select(Task).order_by(Task.id)
-    if status is not None:
-        query = query.where(Task.status == status)
-    return db.scalars(query).all()
+    return plan_changes.list_tasks(db, status)
 
 
 @router.post("", response_model=TaskRead, status_code=201)

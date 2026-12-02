@@ -1,0 +1,160 @@
+"""Model czatu na Google Gemini (`google-genai`).
+
+Wywoływanie funkcji jest ręczne (pętlę prowadzi `services/assistant.py`), odpowiedź
+przychodzi strumieniem. Każdy błąd zapytania zamienia się na `ModelError`.
+"""
+
+import logging
+import uuid
+from collections.abc import Iterator
+from typing import Any
+
+from google import genai
+from google.genai import errors, types
+
+from app import config
+from app.services.llm import (
+    ChatModel,
+    ModelError,
+    ModelNotConfigured,
+    ModelRateLimited,
+    ModelUnavailable,
+    TextDelta,
+    ToolCall,
+    ToolSpec,
+)
+
+logger = logging.getLogger(__name__)
+
+# Gdy API nie poda id wywołania, nadajemy własne; takie id nie wraca do API.
+LOCAL_ID_PREFIX = "local-"
+# Limit czasu jednego zapytania (ms); bez niego SDK czeka bez końca.
+TIMEOUT_MS = 60_000
+
+
+def _api_id(call_id: str) -> str | None:
+    return None if call_id.startswith(LOCAL_ID_PREFIX) else call_id
+
+
+def _integers(value: Any) -> Any:
+    """Liczby całkowite z JSON-a Gemini bywają `float` (3.0) — zamienia je na `int`."""
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, dict):
+        return {key: _integers(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_integers(item) for item in value]
+    return value
+
+
+def to_gemini_tool(specs: list[ToolSpec]) -> types.Tool:
+    return types.Tool(
+        function_declarations=[
+            types.FunctionDeclaration(
+                name=spec.name,
+                description=spec.description,
+                parameters_json_schema=spec.parameters,
+            )
+            for spec in specs
+        ]
+    )
+
+
+def to_gemini_contents(messages: list[dict]) -> list[types.Content]:
+    """Neutralne wiadomości -> `Content` Gemini.
+
+    Asystent to rola `model`; wyniki narzędzi to części `function_response` w
+    jednej wiadomości `user` (kolejne wyniki są łączone).
+    """
+    contents: list[types.Content] = []
+    for message in messages:
+        if message["role"] == "tool":
+            part = types.Part(
+                function_response=types.FunctionResponse(
+                    id=_api_id(message["id"]),
+                    name=message["name"],
+                    response=message["result"],
+                )
+            )
+            last = contents[-1] if contents else None
+            if last is not None and last.parts and last.parts[-1].function_response:
+                last.parts.append(part)
+            else:
+                contents.append(types.Content(role="user", parts=[part]))
+            continue
+        parts = []
+        if message.get("text"):
+            parts.append(types.Part(text=message["text"]))
+        for call in message.get("tool_calls", ()):
+            parts.append(
+                types.Part(
+                    function_call=types.FunctionCall(
+                        id=_api_id(call.id), name=call.name, args=call.args
+                    ),
+                    thought_signature=call.signature,
+                )
+            )
+        role = "model" if message["role"] == "assistant" else "user"
+        contents.append(types.Content(role=role, parts=parts))
+    return contents
+
+
+def _parse_chunk(
+    chunk: types.GenerateContentResponse,
+) -> Iterator[TextDelta | ToolCall]:
+    if not chunk.candidates or chunk.candidates[0].content is None:
+        return
+    for part in chunk.candidates[0].content.parts or ():
+        call = part.function_call
+        if call is not None:
+            yield ToolCall(
+                id=call.id or f"{LOCAL_ID_PREFIX}{uuid.uuid4().hex}",
+                name=call.name or "",
+                args=_integers(call.args or {}),
+                signature=part.thought_signature,
+            )
+        elif part.text and not part.thought:
+            yield TextDelta(part.text)
+
+
+def map_error(error: Exception) -> ModelError:
+    if isinstance(error, errors.APIError) and error.code == 429:
+        return ModelRateLimited()
+    return ModelUnavailable()
+
+
+class GeminiChatModel:
+    def __init__(self, api_key: str, model: str):
+        self._client = genai.Client(
+            api_key=api_key, http_options=types.HttpOptions(timeout=TIMEOUT_MS)
+        )
+        self._model = model
+
+    def stream(
+        self, *, system: str, messages: list[dict], tools: list[ToolSpec]
+    ) -> Iterator[TextDelta | ToolCall]:
+        request_config = types.GenerateContentConfig(
+            system_instruction=system,
+            tools=[to_gemini_tool(tools)] if tools else None,
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(
+                disable=True
+            ),
+        )
+        try:
+            chunks = self._client.models.generate_content_stream(
+                model=self._model,
+                contents=to_gemini_contents(messages),
+                config=request_config,
+            )
+            for chunk in chunks:
+                yield from _parse_chunk(chunk)
+        except Exception as e:  # API, sieć, przerwany strumień
+            logger.warning("Zapytanie do Gemini nie powiodło się: %r", e)
+            raise map_error(e) from e
+
+
+def get_chat_model() -> ChatModel:
+    """Model z ustawień; bez klucza -> `ModelNotConfigured`."""
+    if not config.GEMINI_API_KEY:
+        raise ModelNotConfigured()
+    return GeminiChatModel(config.GEMINI_API_KEY, config.GEMINI_MODEL)

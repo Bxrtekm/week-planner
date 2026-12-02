@@ -1,7 +1,6 @@
-from datetime import date, datetime, time, timedelta
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -21,18 +20,7 @@ def _get_or_404(db: Session, event_id: int) -> Event:
 
 @router.get("", response_model=list[EventRead])
 def list_events(start: date, end: date, db: Session = Depends(get_db)):
-    range_start = datetime.combine(start, time.min)
-    range_end = datetime.combine(end + timedelta(days=1), time.min)
-    query = (
-        select(Event)
-        .where(
-            Event.start < range_end,
-            Event.end > range_start,
-            Event.is_cancelled.is_(False),
-        )
-        .order_by(Event.start, Event.id)
-    )
-    return db.scalars(query).all()
+    return plan_changes.list_events(db, start, end)
 
 
 @router.post("", response_model=EventRead, status_code=201)
