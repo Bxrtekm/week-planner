@@ -13,6 +13,11 @@ if (!fs.existsSync(python)) {
   process.exit(1)
 }
 
+// `.env` z kluczem Gemini jest dołączany do paczki (patrz week-planner-backend.spec).
+if (!fs.existsSync(path.join(backendDir, '.env'))) {
+  console.warn('Brak backend/.env — aplikacja będzie bez klucza Gemini.')
+}
+
 const result = spawnSync(
   python,
   ['-m', 'PyInstaller', '--noconfirm', '--clean', 'week-planner-backend.spec'],

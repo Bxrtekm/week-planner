@@ -117,9 +117,12 @@ startuje na wolnym porcie i sam serwuje zbudowany frontend, Vite nie jest potrze
 `week_planner.db` trafia do katalogu danych aplikacji (na Windows
 `%APPDATA%\week-planner-electron`), a nie do `backend/`.
 
-W tym trybie backend nie czyta `backend/.env`, więc asystent zgłasza brak klucza Gemini;
-sposób podania klucza w wersji spakowanej to osobne zadanie. Instalator powstanie później
-(electron-builder).
+Klucz Gemini jest wbudowywany w paczkę: jeśli istnieje `backend/.env`, trafia przy budowaniu
+do katalogu programu (`_internal\.env`), a Ustawienia pokazują, czy asystent ma klucz. Bez
+`.env` budowanie przechodzi z ostrzeżeniem, a asystent jest wyłączony. Klucz leży w paczce
+otwartym tekstem, więc każdy, kto ją dostanie, może go odczytać — **nie publikuj paczki ani
+instalatora** (np. jako GitHub Release); zmiana klucza wymaga ponownego pakowania. Instalator
+powstanie później (electron-builder).
 
 ## Struktura repozytorium
 
