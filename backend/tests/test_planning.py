@@ -206,7 +206,7 @@ def test_apply_plan_saves_all_blocks(db):
     second = add_task(db, "Drugie", 30)
     proposal = proposal_for(db, build_day_plan(db, DAY, now=at(7)))
     assert proposal.kind == "schedule_plan"
-    result = apply_proposal(db, proposal)
+    result = apply_proposal(db, proposal, now=at(7))
     assert result.status == "applied"
     db.refresh(first)
     db.refresh(second)
@@ -219,7 +219,7 @@ def test_apply_plan_conflict_with_new_event_fails_atomically(db):
     second = add_task(db, "Sprawozdanie z fizyki", 30)
     proposal = proposal_for(db, build_day_plan(db, DAY, now=at(7)))
     add_event(db, "Wykład z analizy", at(9, 15), at(10))
-    result = apply_proposal(db, proposal)
+    result = apply_proposal(db, proposal, now=at(7))
     assert result.status == "failed"
     assert result.error.startswith("Plan jest nieaktualny:")
     assert "Sprawozdanie z fizyki nakłada się na Wykład z analizy" in result.error
@@ -234,7 +234,7 @@ def test_apply_plan_task_done_meanwhile_fails(db):
     proposal = proposal_for(db, build_day_plan(db, DAY, now=at(7)))
     task.status = "done"
     db.commit()
-    result = apply_proposal(db, proposal)
+    result = apply_proposal(db, proposal, now=at(7))
     assert result.status == "failed"
     assert "Pierwsze jest już zrobione" in result.error
     db.refresh(task)
@@ -255,7 +255,7 @@ def test_apply_plan_outside_new_study_hours_fails(db, client):
         },
     )
     db.expire_all()
-    result = apply_proposal(db, proposal)
+    result = apply_proposal(db, proposal, now=at(7))
     assert result.status == "failed"
     assert "Pierwsze wychodzi poza godziny nauki" in result.error
 
@@ -268,3 +268,27 @@ def test_schedule_plan_payload_hides_item_targets(db, client):
     assert response.status_code == 200
     body = response.json()
     assert all("_target" not in item for item in body["payload"]["items"])
+
+
+def test_apply_plan_estimate_changed_meanwhile_fails(db):
+    task = add_task(db, "Pierwsze", 60)
+    proposal = proposal_for(db, build_day_plan(db, DAY, now=at(7)))
+    task.estimated_minutes = 120
+    db.commit()
+    result = apply_proposal(db, proposal, now=at(7))
+    assert result.status == "failed"
+    assert "Pierwsze zmieniło się od czasu propozycji" in result.error
+    db.refresh(task)
+    assert task.scheduled_start is None
+
+
+def test_apply_plan_block_already_started_fails(db):
+    first = add_task(db, "Pierwsze", 60)
+    second = add_task(db, "Drugie", 30)
+    proposal = proposal_for(db, build_day_plan(db, DAY, now=at(7)))
+    result = apply_proposal(db, proposal, now=at(9, 5))
+    assert result.status == "failed"
+    assert "Pierwsze zaczyna się w przeszłości" in result.error
+    db.refresh(first)
+    db.refresh(second)
+    assert first.scheduled_start is None and second.scheduled_start is None

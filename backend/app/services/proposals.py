@@ -360,7 +360,9 @@ def _claim(db: Session, proposal: Proposal, status: str) -> None:
     db.refresh(proposal)
 
 
-def _execute(db: Session, proposal: Proposal, draft: dict | None) -> int | None:
+def _execute(
+    db: Session, proposal: Proposal, draft: dict | None, now: datetime
+) -> int | None:
     """Wykonuje zmianę na aktualnym stanie (flush, bez commitu).
 
     Dla importu planu zajęć zwraca liczbę terminów zajęć, dla pozostałych `None`.
@@ -374,7 +376,7 @@ def _execute(db: Session, proposal: Proposal, draft: dict | None) -> int | None:
             payload = draft
         return timetable_import.replace_timetable(db, payload)
     if kind == SCHEDULE_KIND:
-        planning.apply_plan(db, payload)
+        planning.apply_plan(db, payload, now)
     elif kind == "create_task":
         plan_changes.create_task(db, TaskCreate.model_validate(payload))
     elif kind == "update_task":
@@ -401,7 +403,10 @@ def _execute(db: Session, proposal: Proposal, draft: dict | None) -> int | None:
 
 
 def apply_proposal(
-    db: Session, proposal: Proposal, override_payload: dict | None = None
+    db: Session,
+    proposal: Proposal,
+    override_payload: dict | None = None,
+    now: datetime | None = None,
 ) -> Proposal:
     """Zatwierdza propozycję w jednej transakcji i robi commit.
 
@@ -416,6 +421,8 @@ def apply_proposal(
     `proposal.occurrences`. Błąd zapisu importu (np. bazy) wycofuje transakcję
     i zgłasza `ProposalRetryable`: propozycja zostaje `pending`, więc ten sam
     szkic można zatwierdzić ponownie.
+
+    `now` (domyślnie bieżący czas) sprawdza, czy bloki planu nie są już w przeszłości.
     """
     if proposal.status != "pending":
         raise ProposalConflict(ALREADY_RESOLVED)
@@ -437,7 +444,9 @@ def apply_proposal(
     with lock:
         _claim(db, proposal, "applied")
         try:
-            occurrences = _execute(db, proposal, override_payload)
+            occurrences = _execute(
+                db, proposal, override_payload, now or datetime.now()
+            )
         except (ProposalError, timetable_import.DraftInvalid) as e:
             error = str(e)
         except (ValidationError, RequestValidationError) as e:

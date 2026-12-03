@@ -260,7 +260,7 @@ def _overlapping(db: Session, start: datetime, end: datetime, skip: set[int]):
     return task.title if task is not None else None
 
 
-def apply_plan(db: Session, payload: dict) -> None:
+def apply_plan(db: Session, payload: dict, now: datetime) -> None:
     """Sprawdza cały plan w aktualnym stanie i zapisuje bloki (flush, bez commitu).
 
     Każdy problem -> `ProposalError` z „Plan jest nieaktualny: …”; wywołujący
@@ -281,6 +281,11 @@ def apply_plan(db: Session, payload: dict) -> None:
             raise _stale(f"{task.title} zmieniło się od czasu propozycji")
         start = datetime.fromisoformat(item["start"])
         end = datetime.fromisoformat(item["end"])
+        # Odcisk nie obejmuje szacunku czasu, więc długość bloku sprawdzamy osobno.
+        if end - start != timedelta(minutes=task.estimated_minutes):
+            raise _stale(f"{task.title} zmieniło się od czasu propozycji")
+        if start < now:
+            raise _stale(f"{task.title} zaczyna się w przeszłości")
         window_start, window_end = study_window(start.date(), prefs)
         if not (window_start <= start < end <= window_end):
             raise _stale(f"{task.title} wychodzi poza godziny nauki")
