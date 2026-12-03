@@ -478,6 +478,8 @@ def test_tools_match_schemas():
         "propose_create_event",
         "propose_update_event",
         "propose_delete_event",
+        "propose_day_plan",
+        "propose_catch_up",
     ]
     params = {tool.name: tool.parameters for tool in TOOLS}
     for spec in params.values():
@@ -494,3 +496,33 @@ def test_tools_match_schemas():
     assert set(create_task["required"]) == {"title", "estimated_minutes"}
     assert params["propose_delete_task"]["required"] == ["task_id"]
     assert params["propose_delete_event"]["required"] == ["event_id"]
+
+
+def test_assistant_tool_propose_day_plan_creates_proposal(db):
+    db.add(Task(title="Algebra – powtórka", estimated_minutes=60))
+    db.commit()
+    call = ToolCall("c1", "propose_day_plan", {"date": "2026-12-03"})
+    events, model = _run(db, [[call], [TextDelta("Czeka na zatwierdzenie.")]])
+    proposal = db.scalars(select(Proposal)).one()
+    assert proposal.kind == "schedule_plan"
+    assert proposal.message_id == _messages(db)[-1].id
+    assert proposal.summary == "Plan dnia · czw 3.12: 1 zadanie"
+    assert [e["type"] for e in events] == ["proposal", "text", "done"]
+    result = model.calls[1]["messages"][-1]["result"]
+    assert result["proposal_id"] == proposal.id
+
+
+def test_assistant_tool_day_plan_nothing_to_plan_returns_message_to_model(db):
+    call = ToolCall("c1", "propose_day_plan", {})
+    _, model = _run(db, [[call], [TextDelta("Nie ma czego planować.")]])
+    assert _count(db, Proposal) == 0
+    result = model.calls[1]["messages"][-1]["result"]
+    assert result == {"error": "Nie ma zadań do zaplanowania."}
+
+
+def test_assistant_tool_catch_up_and_rules_mention_tools(db):
+    call = ToolCall("c1", "propose_catch_up", {})
+    _, model = _run(db, [[call], [TextDelta("Nic do przeniesienia.")]])
+    result = model.calls[1]["messages"][-1]["result"]
+    assert result == {"error": "Nie ma niewykonanych zadań do przeniesienia."}
+    assert "propose_day_plan" in SYSTEM_RULES and "propose_catch_up" in SYSTEM_RULES
