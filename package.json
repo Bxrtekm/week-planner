@@ -9,7 +9,8 @@
     "dev": "concurrently -k -n vite,electron -c cyan,magenta \"npm run dev -w frontend\" \"wait-on tcp:127.0.0.1:5173 && npm start -w electron\"",
     "test": "npm run test -w frontend",
     "lint": "npm run lint -w frontend",
-    "build": "npm run build -w frontend"
+    "build": "npm run build -w frontend",
+    "package:backend": "npm run build && node scripts/package-backend.js"
   },
   "devDependencies": {
     "concurrently": "^10.0.6",
