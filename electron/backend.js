@@ -1,5 +1,6 @@
 const { spawn } = require('node:child_process')
 const fs = require('node:fs')
+const net = require('node:net')
 const path = require('node:path')
 
 const HEALTH_TIMEOUT_MS = 15000
@@ -43,21 +44,63 @@ async function ensureBackend({ port, backendDir }) {
   }
 
   console.log(`[backend] uruchamiam uvicorn na porcie ${port}`)
-  const child = spawn(
+  await launch(
     python,
     ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', String(port)],
     {
+      port,
       cwd: backendDir,
-      windowsHide: true,
-      stdio: ['ignore', 'inherit', 'pipe'],
       // Bez tego Python na Windowsie pisze stderr w stronie kodowej systemu (np. cp1250)
       // i polskie znaki w komunikatach błędów są nieczytelne.
       env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
     },
   )
+}
+
+// Tryb produkcyjny: backend spakowany PyInstallerem (`npm run package:backend`),
+// baza w `dataDir` (katalog danych użytkownika).
+async function startPackagedBackend({ port, executable, dataDir }) {
+  if (!fs.existsSync(executable)) {
+    throw new Error(
+      'Nie znaleziono spakowanego backendu — uruchom npm run package:backend.',
+    )
+  }
+  console.log(`[backend] uruchamiam spakowany backend na porcie ${port}`)
+  await launch(executable, [], {
+    port,
+    cwd: path.dirname(executable),
+    env: {
+      ...process.env,
+      BACKEND_PORT: String(port),
+      DATA_DIR: dataDir,
+      PYTHONIOENCODING: 'utf-8',
+    },
+  })
+}
+
+// Wolny port na 127.0.0.1 wskazany przez system (nasłuch na porcie 0).
+function findFreePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer()
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address()
+      server.close(() => resolve(port))
+    })
+  })
+}
+
+// Uruchamia proces backendu i czeka, aż /api/health odpowie.
+async function launch(command, args, { port, cwd, env }) {
+  const child = spawn(command, args, {
+    cwd,
+    windowsHide: true,
+    stdio: ['ignore', 'inherit', 'pipe'],
+    env,
+  })
   backendProcess = child
 
-  // uvicorn loguje na stderr: przekazujemy go do terminala i trzymamy ogon do komunikatów błędów.
+  // Backend loguje na stderr: przekazujemy go do terminala i trzymamy ogon do komunikatów błędów.
   const stderrTail = []
   child.stderr.setEncoding('utf8')
   child.stderr.on('data', (chunk) => {
@@ -106,4 +149,4 @@ function stopBackend() {
   }
 }
 
-module.exports = { ensureBackend, stopBackend }
+module.exports = { ensureBackend, findFreePort, startPackagedBackend, stopBackend }
