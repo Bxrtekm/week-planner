@@ -155,7 +155,8 @@ class Proposal(Base):
     __table_args__ = (
         CheckConstraint(
             "kind IN ('create_task', 'update_task', 'delete_task', "
-            "'create_event', 'update_event', 'delete_event', 'import_timetable')",
+            "'create_event', 'update_event', 'delete_event', 'import_timetable', "
+            "'schedule_plan')",
             name="ck_proposals_kind",
         ),
         CheckConstraint(
@@ -181,3 +182,16 @@ class Proposal(Base):
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class Preferences(Base):
+    """Preferencje planowania; jeden wiersz (`id = 1`)."""
+
+    __tablename__ = "preferences"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    weekday_start: Mapped[time] = mapped_column(Time)
+    weekday_end: Mapped[time] = mapped_column(Time)
+    weekend_start: Mapped[time] = mapped_column(Time)
+    weekend_end: Mapped[time] = mapped_column(Time)
+    break_minutes: Mapped[int]

@@ -21,6 +21,7 @@ def test_migrations_create_all_tables(db_url, monkeypatch):
         "conversations",
         "chat_messages",
         "proposals",
+        "preferences",
     }
 
 
