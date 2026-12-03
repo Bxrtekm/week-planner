@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app import config, database
+from app.frontend import mount_frontend
 from app.routers import (
     chat,
     events,
@@ -34,3 +35,6 @@ app.include_router(chat.router, prefix="/api")
 app.include_router(timetable_import.router, prefix="/api")
 app.include_router(preferences.router, prefix="/api")
 app.include_router(planning.router, prefix="/api")
+
+# Musi być po routerach API: montaż pod `/` łapie wszystkie pozostałe adresy.
+mount_frontend(app, config.FRONTEND_DIST)
