@@ -4,11 +4,13 @@ import ChatCard from '../components/ChatCard.jsx'
 import EventFormModal from '../components/EventFormModal.jsx'
 import StatTiles from '../components/StatTiles.jsx'
 import TaskFormModal from '../components/TaskFormModal.jsx'
-import { ApiError, apiGet, apiPatch } from '../lib/api.js'
+import { Button } from '../components/ui.jsx'
+import { ApiError, apiGet, apiPatch, apiPost } from '../lib/api.js'
 import { addDays, startOfWeek, toLocalDateString } from '../lib/dates.js'
 import { saveErrorMessage } from '../lib/forms.js'
 import { WEEK_LABELS } from '../lib/labels.js'
 import { toPlanItems, weekStats } from '../lib/planItems.js'
+import { hasMissedTasks } from '../lib/schedulePlan.js'
 
 function startOfToday() {
   const now = new Date()
@@ -38,6 +40,11 @@ export default function PlanPage() {
   const [tasks, setTasks] = useState([])
   const [weeks, setWeeks] = useState([])
   const [error, setError] = useState(null)
+  const [chatReload, setChatReload] = useState(0)
+  const [planning, setPlanning] = useState(false)
+  const [planNote, setPlanNote] = useState(null)
+  // Zegar do przycisku „Nie zdążyłem” (blok zadania mija w trakcie pracy).
+  const [now, setNow] = useState(() => new Date())
   // Otwarte okno formularza: { type: 'event' | 'task', value?: obiekt z API }.
   const [modal, setModal] = useState(null)
 
@@ -100,6 +107,11 @@ export default function PlanPage() {
     }
   }, [fetchAll, apply])
 
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 60 * 1000)
+    return () => clearInterval(timer)
+  }, [])
+
   const items = useMemo(() => toPlanItems(events, tasks), [events, tasks])
   const stats = weekStats(currentWeekEvents, tasks, today)
   const currentLabel = weeks.find((week) => week.week_start === todayWeekStart)?.label
@@ -118,17 +130,60 @@ export default function PlanPage() {
     }
   }
 
+  // Plan trafia do czatu jako karta; komunikat „brak zadań” zostaje przy przyciskach.
+  const requestPlan = async (path, body) => {
+    setPlanning(true)
+    setPlanNote(null)
+    try {
+      const result = await apiPost(path, body)
+      if (result?.message) setPlanNote(result.message)
+      else setChatReload((n) => n + 1)
+    } catch (planError) {
+      setPlanNote(planError.message)
+    } finally {
+      setPlanning(false)
+    }
+  }
+
+  // Dzień zaznaczony w kalendarzu, gdy to dziś albo przyszłość; inaczej dziś.
+  const planDay = () =>
+    requestPlan('/planning/day', { date: toLocalDateString(anchor < today ? today : anchor) })
+  const catchUp = () => requestPlan('/planning/catch-up')
+  const missed = hasMissedTasks(tasks, now)
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Cześć! 👋</h1>
-        <p className="text-muted">
-          Oto Twój plan na ten tydzień{labelText ? ` (${labelText})` : ''}.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">Cześć! 👋</h1>
+          <p className="text-muted">
+            Oto Twój plan na ten tydzień{labelText ? ` (${labelText})` : ''}.
+          </p>
+        </div>
+        <div className="flex flex-col items-end gap-1">
+          <div className="flex gap-2">
+            <Button variant="outline" disabled={planning} onClick={planDay}>
+              🗓 Zaplanuj dzień
+            </Button>
+            <Button
+              variant="outline"
+              disabled={planning || !missed}
+              title={missed ? undefined : 'Brak niewykonanych zadań z minionym terminem'}
+              onClick={catchUp}
+            >
+              🔁 Nie zdążyłem
+            </Button>
+          </div>
+          {planNote && (
+            <p role="status" className="text-sm text-muted">
+              {planNote}
+            </p>
+          )}
+        </div>
       </div>
       <StatTiles stats={stats} />
       <div className="grid gap-6 lg:grid-cols-[1fr_2fr]">
-        <ChatCard onPlanChanged={refresh} />
+        <ChatCard onPlanChanged={refresh} reloadKey={chatReload} />
         <CalendarCard
           view={view}
           anchor={anchor}

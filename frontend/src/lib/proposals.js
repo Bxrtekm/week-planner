@@ -1,3 +1,5 @@
+import { shortDay } from './schedulePlan.js'
+
 const SCHEDULE_FIELDS = new Set([
   'start',
   'end',
@@ -27,6 +29,10 @@ export function proposalTitle(kind, payload = {}, options = {}) {
         : '🗑 Usuń'
     case 'delete_task':
       return '🗑 Usuń'
+    case 'schedule_plan':
+      return payload?.mode === 'catch_up'
+        ? '🔁 Przeplanowanie'
+        : `🗓 Plan dnia · ${shortDay(payload?.date ?? '')}`
     default:
       return 'Propozycja'
   }

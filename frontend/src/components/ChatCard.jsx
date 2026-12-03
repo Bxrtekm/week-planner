@@ -65,7 +65,7 @@ function Bubble({ role, children }) {
 
 const errorText = (error) => (error instanceof TypeError ? NO_CONNECTION : error.message)
 
-export default function ChatCard({ onPlanChanged }) {
+export default function ChatCard({ onPlanChanged, reloadKey = 0 }) {
   const [chat, setChat] = useState(null) // { configured, messages }
   const [loadError, setLoadError] = useState(null)
   const [streaming, setStreaming] = useState(false)
@@ -101,6 +101,26 @@ export default function ChatCard({ onPlanChanged }) {
       active = false
     }
   }, [])
+
+  // Karta planu z przycisków na stronie planu trafia do rozmowy po stronie
+  // backendu; zmiana `reloadKey` pobiera rozmowę ponownie.
+  useEffect(() => {
+    if (reloadKey === 0) return undefined
+    let active = true
+    apiGet('/chat')
+      .then((data) => {
+        if (active) {
+          setChat(data)
+          setLoadError(null)
+        }
+      })
+      .catch((error) => {
+        if (active) setLoadError(errorText(error))
+      })
+    return () => {
+      active = false
+    }
+  }, [reloadKey])
 
   useEffect(() => () => abortRef.current?.abort(), [])
 
