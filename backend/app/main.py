@@ -7,6 +7,8 @@ from app.routers import (
     chat,
     events,
     health,
+    planning,
+    preferences,
     proposals,
     semester,
     tasks,
@@ -30,3 +32,5 @@ app.include_router(semester.router, prefix="/api")
 app.include_router(proposals.router, prefix="/api")
 app.include_router(chat.router, prefix="/api")
 app.include_router(timetable_import.router, prefix="/api")
+app.include_router(preferences.router, prefix="/api")
+app.include_router(planning.router, prefix="/api")

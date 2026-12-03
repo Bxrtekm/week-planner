@@ -21,6 +21,16 @@ class ProposalRead(BaseModel):
         payload = json.loads(value) if isinstance(value, str) else dict(value)
         # Odcisk celu (`_target`) służy tylko do sprawdzenia przy zatwierdzaniu.
         payload.pop("_target", None)
+        # Plan dnia ma odcisk w każdej pozycji.
+        if isinstance(payload.get("items"), list):
+            payload["items"] = [
+                (
+                    {k: v for k, v in item.items() if k != "_target"}
+                    if isinstance(item, dict)
+                    else item
+                )
+                for item in payload["items"]
+            ]
         return payload
 
 

@@ -15,7 +15,7 @@ from app.models import ChatMessage, Conversation, Event, Proposal, SemesterWeek,
 from app.schemas.events import EventRead
 from app.schemas.proposals import ProposalRead
 from app.schemas.tasks import TaskRead
-from app.services import plan_changes
+from app.services import plan_changes, planning
 from app.services.llm import (
     ChatModel,
     ModelError,
@@ -80,6 +80,9 @@ pojedynczego terminu zajęć, a usunięcie terminu zajęć oznacza odwołanie te
 - Do zadań i wydarzeń odwołuj się przez ich id z kontekstu albo z wyników narzędzi \
 list_events i list_tasks; nie wymyślaj id. Starsze i dalsze dane doczytaj tymi \
 narzędziami.
+- Gdy użytkownik prosi o zaplanowanie dnia, użyj propose_day_plan; gdy mówi, że \
+nie zdążył zrobić zaplanowanych zadań, użyj propose_catch_up. Nie układaj takiego \
+planu samodzielnie z pojedynczych propose_update_task.
 - Gdy narzędzie zwróci błąd, popraw dane albo dopytaj użytkownika.
 - W historii rozmowy przy Twoich odpowiedziach jest dopisany wynik propozycji, \
 np. „[propozycja: … — zatwierdzona]”; „oczekuje” znaczy, że użytkownik jeszcze \
@@ -219,12 +222,27 @@ TOOLS: list[ToolSpec] = [
         "terminu. Czeka na zatwierdzenie przez użytkownika.",
         _params(_EVENT_ID, ("event_id",)),
     ),
+    ToolSpec(
+        "propose_day_plan",
+        "Układa plan dnia: niezaplanowane zadania w wolnych oknach między zajęciami "
+        "i wydarzeniami, w godzinach nauki użytkownika. Tworzy jedną kartę planu do "
+        "zatwierdzenia. Bez daty — dziś.",
+        _params({"date": _DATE}),
+    ),
+    ToolSpec(
+        "propose_catch_up",
+        "Przenosi niewykonane zadania, których blok w kalendarzu już minął, na "
+        "najbliższe wolne okna (do 7 dni). Tworzy jedną kartę do zatwierdzenia.",
+        _params({}),
+    ),
 ]
+
+_PLAN_TOOLS = {"propose_day_plan", "propose_catch_up"}
 
 _PROPOSAL_KINDS = {
     spec.name: spec.name.removeprefix("propose_")
     for spec in TOOLS
-    if spec.name.startswith("propose_")
+    if spec.name.startswith("propose_") and spec.name not in _PLAN_TOOLS
 }
 
 
@@ -268,25 +286,55 @@ _READ_TOOLS: dict[str, Callable[[Session, dict], dict]] = {
 }
 
 
+def _plan(db: Session, call: ToolCall, now: datetime) -> dict:
+    """Plan z algorytmu dla narzędzi planowania; błąd -> wyjątek z komunikatem."""
+    args = call.args if isinstance(call.args, dict) else {}
+    if call.name == "propose_catch_up":
+        return planning.build_catch_up_plan(db, now)
+    raw = args.get("date")
+    try:
+        day = date.fromisoformat(raw) if raw else now.date()
+    except (TypeError, ValueError) as e:
+        raise ProposalError("Podaj datę w formacie YYYY-MM-DD") from e
+    return planning.build_day_plan(db, day, now)
+
+
 def _execute(
-    db: Session, call: ToolCall, conversation_id: int, message_id: int
+    db: Session,
+    call: ToolCall,
+    conversation_id: int,
+    message_id: int,
+    now: datetime,
 ) -> tuple[dict, Proposal | None]:
     """Wykonuje wywołanie narzędzia; zwraca wynik dla modelu i ewentualną propozycję."""
     reader = _READ_TOOLS.get(call.name)
     if reader is not None:
         args = call.args if isinstance(call.args, dict) else {}
         return reader(db, args), None
-    kind = _PROPOSAL_KINDS.get(call.name)
-    if kind is None:
-        return {"error": f"Nieznane narzędzie: {call.name}"}, None
     try:
-        proposal = create_proposal(
-            db,
-            conversation_id=conversation_id,
-            message_id=message_id,
-            kind=kind,
-            args=call.args,
-        )
+        if call.name in _PLAN_TOOLS:
+            try:
+                payload = _plan(db, call, now)
+            except (planning.NothingToPlan, planning.PastDay) as e:
+                db.commit()  # domyślne preferencje mogły zostać utworzone
+                return {"error": str(e)}, None
+            proposal = planning.create_plan_proposal(
+                db,
+                payload,
+                conversation_id=conversation_id,
+                message_id=message_id,
+            )
+        else:
+            kind = _PROPOSAL_KINDS.get(call.name)
+            if kind is None:
+                return {"error": f"Nieznane narzędzie: {call.name}"}, None
+            proposal = create_proposal(
+                db,
+                conversation_id=conversation_id,
+                message_id=message_id,
+                kind=kind,
+                args=call.args,
+            )
     except ProposalError as e:
         return {"error": str(e)}, None
     result = {
@@ -495,13 +543,14 @@ def _turn(
     reply: _Reply,
     conversation_id: int,
     message_id: int,
+    now: datetime,
 ) -> Iterator[dict]:
     for _ in range(MAX_ROUNDS):
         calls = yield from _round(model, system, messages, reply)
         if not calls:
             return
         for call in calls:
-            result, proposal = _execute(db, call, conversation_id, message_id)
+            result, proposal = _execute(db, call, conversation_id, message_id, now)
             messages.append(
                 {"role": "tool", "id": call.id, "name": call.name, "result": result}
             )
@@ -539,7 +588,14 @@ def run_turn(
     reply = _Reply()
     try:
         yield from _turn(
-            db, model, system, messages, reply, conversation.id, assistant_message.id
+            db,
+            model,
+            system,
+            messages,
+            reply,
+            conversation.id,
+            assistant_message.id,
+            now,
         )
     except ModelError as e:
         error = str(e)

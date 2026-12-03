@@ -6,7 +6,7 @@ dowolnie złe dane od modelu na `ProposalError` z polskim komunikatem.
 
 import json
 from contextlib import nullcontext
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from fastapi.exceptions import RequestValidationError
@@ -19,13 +19,14 @@ from app.models import Event, Proposal, Task
 from app.schemas import merge_patch
 from app.schemas.events import EventCreate, EventRead, EventUpdate
 from app.schemas.tasks import TaskCreate, TaskRead, TaskUpdate
-from app.services import plan_changes, timetable_import
+from app.services import plan_changes, planning, timetable_import
 from app.services.regeneration import TIMETABLE_LOCK
 
 ALREADY_RESOLVED = "Ta propozycja została już rozpatrzona"
 TARGET_CHANGED = "Ten element zmienił się od czasu propozycji."
 IMPORT_SAVE_FAILED = "Nie udało się zapisać planu zajęć. Spróbuj ponownie."
 IMPORT_KIND = "import_timetable"
+SCHEDULE_KIND = "schedule_plan"
 # Klucz payloadu z odciskiem celu propozycji zmiany/usunięcia. Nie jest polem do
 # zmiany: `_execute` go zdejmuje, a API nie zwraca go klientowi.
 FINGERPRINT_KEY = "_target"
@@ -75,18 +76,19 @@ def _as_dt(value: Any) -> datetime:
     return value if isinstance(value, datetime) else datetime.fromisoformat(value)
 
 
-def _day(value: datetime) -> str:
+def day_label(value: date | datetime) -> str:
+    """Krótki polski opis dnia, np. „śr 9.12”."""
     return f"{_DAYS[value.weekday()]} {value.day}.{value.month}"
 
 
 def _moment(value: datetime) -> str:
-    return f"{_day(value)} {value:%H:%M}"
+    return f"{day_label(value)} {value:%H:%M}"
 
 
 def _range(start: datetime, end: datetime) -> str:
     if start.date() == end.date():
-        return f"{_day(start)}, {start:%H:%M}–{end:%H:%M}"
-    return f"{_day(start)}, {start:%H:%M}–{_moment(end)}"
+        return f"{day_label(start)}, {start:%H:%M}–{end:%H:%M}"
+    return f"{day_label(start)}, {start:%H:%M}–{_moment(end)}"
 
 
 def _task_time(values: dict) -> str | None:
@@ -249,6 +251,11 @@ def _build(db: Session, kind: str, args: Any) -> tuple[dict, int | None, str]:
         if not timetable_import.is_draft(args):
             raise ProposalError("Nieprawidłowy szkic planu zajęć")
         return args, None, timetable_import.summarize(args)
+    if kind == SCHEDULE_KIND:
+        # Plan ułożony przez kod (`services/planning.py`); walidacja przy apply.
+        if not planning.is_plan(args):
+            raise ProposalError("Nieprawidłowy plan dnia")
+        return args, None, planning.summarize_plan(args)
     if kind == "create_task":
         _check_fields(args, TaskCreate)
         payload = TaskCreate.model_validate(args).model_dump(mode="json")
@@ -353,7 +360,9 @@ def _claim(db: Session, proposal: Proposal, status: str) -> None:
     db.refresh(proposal)
 
 
-def _execute(db: Session, proposal: Proposal, draft: dict | None) -> int | None:
+def _execute(
+    db: Session, proposal: Proposal, draft: dict | None, now: datetime
+) -> int | None:
     """Wykonuje zmianę na aktualnym stanie (flush, bez commitu).
 
     Dla importu planu zajęć zwraca liczbę terminów zajęć, dla pozostałych `None`.
@@ -366,7 +375,9 @@ def _execute(db: Session, proposal: Proposal, draft: dict | None) -> int | None:
             proposal.summary = timetable_import.summarize(draft)
             payload = draft
         return timetable_import.replace_timetable(db, payload)
-    if kind == "create_task":
+    if kind == SCHEDULE_KIND:
+        planning.apply_plan(db, payload, now)
+    elif kind == "create_task":
         plan_changes.create_task(db, TaskCreate.model_validate(payload))
     elif kind == "update_task":
         task = _find_task(db, proposal.target_id)
@@ -392,7 +403,10 @@ def _execute(db: Session, proposal: Proposal, draft: dict | None) -> int | None:
 
 
 def apply_proposal(
-    db: Session, proposal: Proposal, override_payload: dict | None = None
+    db: Session,
+    proposal: Proposal,
+    override_payload: dict | None = None,
+    now: datetime | None = None,
 ) -> Proposal:
     """Zatwierdza propozycję w jednej transakcji i robi commit.
 
@@ -407,6 +421,8 @@ def apply_proposal(
     `proposal.occurrences`. Błąd zapisu importu (np. bazy) wycofuje transakcję
     i zgłasza `ProposalRetryable`: propozycja zostaje `pending`, więc ten sam
     szkic można zatwierdzić ponownie.
+
+    `now` (domyślnie bieżący czas) sprawdza, czy bloki planu nie są już w przeszłości.
     """
     if proposal.status != "pending":
         raise ProposalConflict(ALREADY_RESOLVED)
@@ -428,7 +444,9 @@ def apply_proposal(
     with lock:
         _claim(db, proposal, "applied")
         try:
-            occurrences = _execute(db, proposal, override_payload)
+            occurrences = _execute(
+                db, proposal, override_payload, now or datetime.now()
+            )
         except (ProposalError, timetable_import.DraftInvalid) as e:
             error = str(e)
         except (ValidationError, RequestValidationError) as e:
