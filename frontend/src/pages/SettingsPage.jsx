@@ -1,9 +1,37 @@
 import { useEffect, useState } from 'react'
 import { Button, Card, Field, INPUT_CLASS } from '../components/ui.jsx'
 import { apiGet, apiPut } from '../lib/api.js'
+import { assistantStatusText } from '../lib/assistantStatus.js'
 import { fromPreferences, toPayload, validatePreferences } from '../lib/preferences.js'
 
 const SAVED = 'Zapisano preferencje.'
+
+// Stan asystenta tylko do odczytu: klucz Gemini jest wbudowany przy pakowaniu.
+function AssistantStatus() {
+  const [status, setStatus] = useState(null)
+  const [error, setError] = useState(null)
+
+  useEffect(() => {
+    apiGet('/assistant')
+      .then(setStatus)
+      .catch((e) => setError(e.message))
+  }, [])
+
+  return (
+    <section className="mt-8">
+      <h2 className="mb-1 text-lg font-semibold">Asystent AI</h2>
+      {error ? (
+        <p role="alert" className="text-sm text-red-600">
+          {error}
+        </p>
+      ) : (
+        <p className="text-sm text-muted">
+          {status ? assistantStatusText(status) : 'Wczytywanie…'}
+        </p>
+      )}
+    </section>
+  )
+}
 
 function TimeRange({ label, form, start, end, onChange }) {
   return (
@@ -117,6 +145,7 @@ export default function SettingsPage() {
           {message}
         </p>
       )}
+      <AssistantStatus />
     </Card>
   )
 }
