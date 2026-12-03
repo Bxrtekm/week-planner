@@ -95,7 +95,7 @@ export default function SettingsPage() {
               min="0"
               max="120"
               step="5"
-              className={`${INPUT_CLASS} max-w-32`}
+              className={`${INPUT_CLASS} block max-w-32`}
               value={form.break_minutes}
               onChange={set('break_minutes')}
             />
