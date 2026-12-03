@@ -101,6 +101,26 @@ z aktywnym `.venv`): `uvicorn app.main:app --reload`, a dopiero potem `npm run d
 
 Przy pierwszym uruchomieniu Electron pobiera swoją binarkę (ok. 160 MB).
 
+### 4. Próbne pakowanie (tryb produkcyjny)
+
+Backend można spakować PyInstallerem do programu, który działa bez Pythona i `.venv`
+(jednorazowo w `backend/`, z aktywnym `.venv`: `pip install -r requirements-build.txt`):
+
+```bash
+npm run package:backend
+npm run start:prod -w electron
+```
+
+Pierwsze polecenie buduje frontend i pakuje backend do `backend/dist/week-planner-backend/`
+(ok. 50 MB, ok. 2 min). Drugie uruchamia Electron w trybie produkcyjnym: spakowany backend
+startuje na wolnym porcie i sam serwuje zbudowany frontend, Vite nie jest potrzebny. Baza
+`week_planner.db` trafia do katalogu danych aplikacji (na Windows
+`%APPDATA%\week-planner-electron`), a nie do `backend/`.
+
+W tym trybie backend nie czyta `backend/.env`, więc asystent zgłasza brak klucza Gemini;
+sposób podania klucza w wersji spakowanej to osobne zadanie. Instalator powstanie później
+(electron-builder).
+
 ## Struktura repozytorium
 
 ```

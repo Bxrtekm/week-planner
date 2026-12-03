@@ -1,0 +1,3 @@
+# Narzędzia do pakowania backendu (nie instalowane w CI).
+-c requirements.txt
+pyinstaller

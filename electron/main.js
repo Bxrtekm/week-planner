@@ -1,13 +1,43 @@
 const path = require('node:path')
 const { app, BrowserWindow, dialog } = require('electron')
-const { ensureBackend, stopBackend } = require('./backend')
+const {
+  ensureBackend,
+  findFreePort,
+  startPackagedBackend,
+  stopBackend,
+} = require('./backend')
 
 // `||`, a nie `??`: pusta zmienna (BACKEND_PORT=) też oznacza port domyślny.
 const BACKEND_PORT = Number(process.env.BACKEND_PORT || 8000)
 const FRONTEND_URL = 'http://127.0.0.1:5173'
 const backendDir = path.join(__dirname, '..', 'backend')
 
-function createWindow() {
+// Tryb produkcyjny: spakowany backend na wolnym porcie serwuje też frontend.
+// Na razie z repozytorium (`npm run start:prod -w electron`); instalator to #21.
+const production = app.isPackaged || process.argv.includes('--prod')
+const packagedBackend = path.join(
+  backendDir,
+  'dist',
+  'week-planner-backend',
+  process.platform === 'win32' ? 'week-planner-backend.exe' : 'week-planner-backend',
+)
+
+// Zwraca adres, który ma otworzyć okno.
+async function startBackend() {
+  if (!production) {
+    await ensureBackend({ port: BACKEND_PORT, backendDir })
+    return FRONTEND_URL
+  }
+  const port = await findFreePort()
+  await startPackagedBackend({
+    port,
+    executable: packagedBackend,
+    dataDir: app.getPath('userData'),
+  })
+  return `http://127.0.0.1:${port}/`
+}
+
+function createWindow(url) {
   const window = new BrowserWindow({
     width: 1280,
     height: 800,
@@ -17,7 +47,7 @@ function createWindow() {
       nodeIntegration: false,
     },
   })
-  window.loadURL(FRONTEND_URL)
+  window.loadURL(url)
 }
 
 let quitting = false
@@ -26,8 +56,9 @@ app.on('before-quit', () => {
 })
 
 app.whenReady().then(async () => {
+  let url
   try {
-    await ensureBackend({ port: BACKEND_PORT, backendDir })
+    url = await startBackend()
   } catch (error) {
     // Ctrl+C w trakcie startu też przerywa backend — wtedy zamykamy się bez okna błędu.
     if (quitting) return
@@ -37,7 +68,7 @@ app.whenReady().then(async () => {
     app.exit(1)
     return
   }
-  if (!quitting) createWindow()
+  if (!quitting) createWindow(url)
 })
 
 app.on('window-all-closed', () => app.quit())
