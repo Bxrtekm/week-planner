@@ -79,6 +79,9 @@ Asystent AI korzysta z Google Gemini. Wygeneruj darmowy klucz w
 w `backend/.env`. Opcjonalnie `GEMINI_MODEL` zmienia model (domyślnie `gemini-3.5-flash-lite`).
 Klucz trafia wyłącznie do backendu i nigdy do frontendu.
 
+Aplikacja pozwala wysłać do asystenta 10 wiadomości na minutę i 100 na dobę (liczone osobno
+w każdej kopii aplikacji), żeby szybko nie zużyć limitu klucza.
+
 #### Prywatność
 
 W darmowym planie Gemini wysyłane treści (wiadomości czatu, plan tygodnia, zdjęcia planu

@@ -34,6 +34,9 @@ MAX_ROUNDS = 5
 MAX_RANGE_DAYS = 31
 INTERRUPTED_SUFFIX = "\n\n(Odpowiedź przerwana.)"
 LOOP_LIMIT_TEXT = "Nie udało mi się dokończyć — spróbuj sformułować prośbę inaczej."
+EMPTY_REPLY_TEXT = (
+    "Asystent nie zwrócił odpowiedzi. Spróbuj sformułować prośbę inaczej."
+)
 
 WEEKDAYS = (
     "poniedziałek",
@@ -545,9 +548,13 @@ def _turn(
     message_id: int,
     now: datetime,
 ) -> Iterator[dict]:
+    proposed = False
     for _ in range(MAX_ROUNDS):
         calls = yield from _round(model, system, messages, reply)
         if not calls:
+            # Sama propozycja bez tekstu jest pełną odpowiedzią.
+            if not reply.text.strip() and not proposed:
+                yield {"type": "text", "text": reply.add(EMPTY_REPLY_TEXT, False)}
             return
         for call in calls:
             result, proposal = _execute(db, call, conversation_id, message_id, now)
@@ -555,6 +562,7 @@ def _turn(
                 {"role": "tool", "id": call.id, "name": call.name, "result": result}
             )
             if proposal is not None:
+                proposed = True
                 yield {
                     "type": "proposal",
                     "proposal": ProposalRead.model_validate(proposal),

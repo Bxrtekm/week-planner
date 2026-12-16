@@ -12,6 +12,7 @@ import uuid
 from collections.abc import Iterator
 from typing import Any
 
+import httpx2
 from google import genai
 from google.genai import errors, types
 
@@ -19,9 +20,12 @@ from app import config
 from app.services.llm import (
     ChatModel,
     ModelError,
+    ModelKeyRejected,
     ModelNotConfigured,
+    ModelOffline,
     ModelOutputInvalid,
     ModelRateLimited,
+    ModelTimeout,
     ModelUnavailable,
     TextDelta,
     ToolCall,
@@ -144,8 +148,22 @@ def _parse_chunk(
 
 
 def map_error(error: Exception) -> ModelError:
-    if isinstance(error, errors.APIError) and error.code == 429:
-        return ModelRateLimited()
+    """Błąd API albo sieci (SDK przepuszcza wyjątki `httpx2`) -> `ModelError`."""
+    if isinstance(error, errors.APIError):
+        if error.code == 429:
+            return ModelRateLimited()
+        if error.code in (408, 504):
+            return ModelTimeout()
+        # Zły klucz Gemini zgłasza kodem 400, tak samo jak błędne zapytanie.
+        if error.code in (401, 403) or (
+            error.code == 400 and "API_KEY_INVALID" in str(error.details)
+        ):
+            return ModelKeyRejected()
+        return ModelUnavailable()
+    if isinstance(error, (httpx2.TimeoutException, TimeoutError)):
+        return ModelTimeout()
+    if isinstance(error, (httpx2.NetworkError, ConnectionError)):
+        return ModelOffline()
     return ModelUnavailable()
 
 

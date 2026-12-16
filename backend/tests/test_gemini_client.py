@@ -2,6 +2,7 @@
 
 from types import SimpleNamespace
 
+import httpx2
 import pytest
 from google.genai import errors, types
 
@@ -14,9 +15,12 @@ from app.services.gemini_client import (
     get_vision_model,
 )
 from app.services.llm import (
+    ModelKeyRejected,
     ModelNotConfigured,
+    ModelOffline,
     ModelOutputInvalid,
     ModelRateLimited,
+    ModelTimeout,
     ModelUnavailable,
     TextDelta,
     ToolCall,
@@ -176,13 +180,32 @@ def test_stream_yields_text_and_tool_calls(monkeypatch):
     assert declaration.parameters_json_schema == SPEC.parameters
 
 
+BAD_KEY = {
+    "error": {
+        "code": 400,
+        "message": "API key not valid. Please pass a valid API key.",
+        "status": "INVALID_ARGUMENT",
+        "details": [{"reason": "API_KEY_INVALID"}],
+    }
+}
+
+
 @pytest.mark.parametrize(
     "error, expected",
     [
+        (errors.ClientError(400, BAD_KEY), ModelKeyRejected),
+        (errors.ClientError(401, {"error": {"message": "x"}}), ModelKeyRejected),
+        (errors.ClientError(403, {"error": {"message": "x"}}), ModelKeyRejected),
+        (errors.ClientError(408, {"error": {"message": "x"}}), ModelTimeout),
+        (errors.ServerError(504, {"error": {"message": "x"}}), ModelTimeout),
+        (httpx2.ReadTimeout("czas"), ModelTimeout),
+        (httpx2.ConnectTimeout("czas"), ModelTimeout),
+        (httpx2.ConnectError("dns"), ModelOffline),
+        (httpx2.ReadError("zerwane"), ModelOffline),
         (errors.ClientError(429, {"error": {"message": "quota"}}), ModelRateLimited),
         (errors.ClientError(400, {"error": {"message": "bad"}}), ModelUnavailable),
         (errors.ServerError(503, {"error": {"message": "down"}}), ModelUnavailable),
-        (ConnectionError("brak sieci"), ModelUnavailable),
+        (ConnectionError("brak sieci"), ModelOffline),
     ],
 )
 def test_stream_maps_errors(monkeypatch, error, expected):
@@ -192,6 +215,28 @@ def test_stream_maps_errors(monkeypatch, error, expected):
     with pytest.raises(expected) as raised:
         list(model.stream(system="", messages=[], tools=[]))
     assert str(raised.value) == expected().args[0]
+
+
+def test_error_messages_tell_user_what_to_do():
+    assert str(ModelOffline()) == (
+        "Brak połączenia z internetem. Sprawdź sieć i spróbuj ponownie."
+    )
+    assert str(ModelTimeout()) == (
+        "Asystent nie odpowiedział na czas. Spróbuj ponownie."
+    )
+    assert str(ModelKeyRejected()) == "Klucz Gemini jest nieprawidłowy lub wygasł."
+
+
+def test_stream_maps_error_raised_after_first_chunk(monkeypatch):
+    def chunks():
+        yield _chunk(types.Part(text="Część"))
+        raise httpx2.ReadError("zerwane")
+
+    _fake_client(monkeypatch, chunks())
+    stream = GeminiChatModel("k", "m").stream(system="", messages=[], tools=[])
+    assert next(stream) == TextDelta("Część")
+    with pytest.raises(ModelOffline):
+        next(stream)
 
 
 def test_get_chat_model_requires_key(monkeypatch):
@@ -258,7 +303,7 @@ def test_vision_model_sends_images_and_schema(monkeypatch):
         (_json_response("to nie JSON"), ModelOutputInvalid),
         (_json_response("[1, 2]"), ModelOutputInvalid),
         (errors.ClientError(429, {"error": {"message": "quota"}}), ModelRateLimited),
-        (ConnectionError("brak sieci"), ModelUnavailable),
+        (ConnectionError("brak sieci"), ModelOffline),
     ],
 )
 def test_vision_model_maps_errors(monkeypatch, response, expected):

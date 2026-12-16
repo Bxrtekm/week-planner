@@ -147,6 +147,8 @@ export default function ChatCard({ onPlanChanged, reloadKey = 0 }) {
           setLiveText((text) => text + data.text)
         } else if (type === 'error') {
           setStreamError(data.message)
+          // Kod HTTP = odrzucone przed zapisem (np. limit): tekst wraca do pola.
+          if (data.status) setInput((current) => current || content)
           if (data.status === 503) {
             setChat((current) => current && { ...current, configured: false })
           }

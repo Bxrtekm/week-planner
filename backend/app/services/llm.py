@@ -22,6 +22,9 @@ RATE_LIMITED_MESSAGE = (
     "Przekroczono limit zapytań darmowego planu Gemini. Spróbuj ponownie za chwilę."
 )
 UNAVAILABLE_MESSAGE = "Asystent jest chwilowo niedostępny. Spróbuj ponownie."
+OFFLINE_MESSAGE = "Brak połączenia z internetem. Sprawdź sieć i spróbuj ponownie."
+TIMEOUT_MESSAGE = "Asystent nie odpowiedział na czas. Spróbuj ponownie."
+KEY_REJECTED_MESSAGE = "Klucz Gemini jest nieprawidłowy lub wygasł."
 
 
 @dataclass
@@ -88,6 +91,18 @@ class ModelRateLimited(ModelError):
 
 class ModelUnavailable(ModelError):
     default_message = UNAVAILABLE_MESSAGE
+
+
+class ModelOffline(ModelError):
+    default_message = OFFLINE_MESSAGE
+
+
+class ModelTimeout(ModelError):
+    default_message = TIMEOUT_MESSAGE
+
+
+class ModelKeyRejected(ModelError):
+    default_message = KEY_REJECTED_MESSAGE
 
 
 class ModelOutputInvalid(ModelError):
