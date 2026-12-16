@@ -104,28 +104,41 @@ z aktywnym `.venv`): `uvicorn app.main:app --reload`, a dopiero potem `npm run d
 
 Przy pierwszym uruchomieniu Electron pobiera swoją binarkę (ok. 160 MB).
 
-### 4. Próbne pakowanie (tryb produkcyjny)
+### 4. Instalator (Windows)
 
-Backend można spakować PyInstallerem do programu, który działa bez Pythona i `.venv`
-(jednorazowo w `backend/`, z aktywnym `.venv`: `pip install -r requirements-build.txt`):
+Instalator zawiera całą aplikację: działa bez Pythona, Node i repozytorium. Do budowania
+potrzebny jest klucz Gemini w `backend/.env` oraz PyInstaller (jednorazowo w `backend/`,
+z aktywnym `.venv`: `pip install -r requirements-build.txt`):
+
+```bash
+npm run package
+```
+
+Wynik to `electron/dist/Week Planner Setup.exe` (ok. 140 MB, budowanie trwa kilka minut).
+Po każdej zmianie kodu albo klucza instalator trzeba zbudować ponownie.
+
+- **Instalacja** nie wymaga uprawnień administratora i od razu uruchamia aplikację. Nowsza
+  wersja instaluje się na poprzednią, dane zostają.
+- **Ostrzeżenie Windows:** instalator nie jest podpisany, więc może pojawić się „System
+  Windows ochronił ten komputer”. Wybierz „Więcej informacji”, potem „Uruchom mimo to”.
+- **Dane** leżą w `%APPDATA%\Week Planner`: baza `week_planner.db` i dziennik błędów
+  `backend.log` (poprzednie uruchomienie: `backend.old.log`). Odinstalowanie ich nie usuwa.
+
+**Nie publikuj instalatora** (np. jako GitHub Release ani w repozytorium). Klucz Gemini leży
+w nim otwartym tekstem, więc każdy, kto dostanie plik, może go odczytać. Wszystkie kopie
+korzystają z tego samego klucza i jego limitu. Z `backend/.env` do paczki trafiają tylko
+`GEMINI_API_KEY` i `GEMINI_MODEL`.
+
+#### Próba bez instalowania
 
 ```bash
 npm run package:backend
 npm run start:prod -w electron
 ```
 
-Pierwsze polecenie buduje frontend i pakuje backend do `backend/dist/week-planner-backend/`
-(ok. 50 MB, ok. 2 min). Drugie uruchamia Electron w trybie produkcyjnym: spakowany backend
-startuje na wolnym porcie i sam serwuje zbudowany frontend, Vite nie jest potrzebny. Baza
-`week_planner.db` trafia do katalogu danych aplikacji (na Windows
-`%APPDATA%\week-planner-electron`), a nie do `backend/`.
-
-Klucz Gemini jest wbudowywany w paczkę: jeśli istnieje `backend/.env`, trafia przy budowaniu
-do katalogu programu (`_internal\.env`), a Ustawienia pokazują, czy asystent ma klucz. Bez
-`.env` budowanie przechodzi z ostrzeżeniem, a asystent jest wyłączony. Klucz leży w paczce
-otwartym tekstem, więc każdy, kto ją dostanie, może go odczytać — **nie publikuj paczki ani
-instalatora** (np. jako GitHub Release); zmiana klucza wymaga ponownego pakowania. Instalator
-powstanie później (electron-builder).
+Pierwsze polecenie buduje frontend i pakuje backend (bez klucza przechodzi z ostrzeżeniem,
+a asystent jest wyłączony). Drugie uruchamia Electron z tym backendem; dane trafiają do
+`%APPDATA%\week-planner-electron`.
 
 ## Struktura repozytorium
 
