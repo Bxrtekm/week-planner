@@ -210,3 +210,4 @@ BACKEND_PORT=8001 npm run dev
 - [CONTRIBUTING.md](CONTRIBUTING.md): jak pracujemy (gałęzie, PR-y, zasady kodu)
 - [SCOPE.md](SCOPE.md): zakres projektu i kryteria ukończenia
 - [docs/plan-realizacji.pdf](docs/plan-realizacji.pdf): plan realizacji projektu
+- [docs/scenariusze-testowe.md](docs/scenariusze-testowe.md): scenariusze testowe i ich wyniki
