@@ -131,7 +131,7 @@ export default function TaskFormModal({ task, onClose, onSaved }) {
             </p>
           </fieldset>
           {errors.length > 0 && (
-            <ul role="alert" className="space-y-1 text-sm text-red-600">
+            <ul role="alert" className="space-y-1 text-sm text-danger">
               {errors.map((message) => (
                 <li key={message}>{message}</li>
               ))}

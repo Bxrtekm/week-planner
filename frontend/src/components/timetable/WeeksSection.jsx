@@ -6,7 +6,7 @@ import { formatDate, nextWeekLabel } from '../../lib/timetable.js'
 // klikanie nie wysyłało kilku zmian naraz.
 export default function WeeksSection({ weeks, disabled, pending, onChange, error }) {
   return (
-    <Card className={disabled ? 'opacity-50' : ''}>
+    <Card className={disabled ? 'text-muted' : ''}>
       <h2 className="mb-1 text-lg font-semibold">2. Tygodnie A/B</h2>
       <p className="mb-3 text-sm text-muted">
         Kliknij kafelek, aby przełączyć tydzień: A, B, wolny.
@@ -30,7 +30,7 @@ export default function WeeksSection({ weeks, disabled, pending, onChange, error
         </div>
       )}
       {error && (
-        <p role="alert" className="mt-3 text-sm text-red-600">
+        <p role="alert" className="mt-3 text-sm text-danger">
           {error}
         </p>
       )}

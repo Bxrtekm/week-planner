@@ -99,7 +99,7 @@ export default function ExceptionFormModal({ semester, item, onClose, onSubmit }
           <input className={INPUT_CLASS} value={form.note} onChange={set('note')} />
         </Field>
         {errors.length > 0 && (
-          <ul role="alert" className="space-y-1 text-sm text-red-600">
+          <ul role="alert" className="space-y-1 text-sm text-danger">
             {errors.map((message) => (
               <li key={message}>{message}</li>
             ))}

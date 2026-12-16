@@ -28,7 +28,7 @@ export default function CalendarCard({
   ]
   const title = view === 'day' ? formatDayTitle(anchor) : formatWeekRange(anchor)
   const tabClass = (active) =>
-    `rounded-lg px-3 py-1.5 text-sm font-medium transition ${active ? 'bg-secondary text-primary' : 'text-muted hover:text-foreground'}`
+    `rounded-lg px-3 py-1.5 text-sm font-medium transition ${active ? 'bg-secondary text-accent' : 'text-muted hover:text-foreground'}`
 
   return (
     <Card className="flex flex-col gap-4">
@@ -75,7 +75,7 @@ export default function CalendarCard({
       </div>
 
       {error && (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}

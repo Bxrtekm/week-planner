@@ -1,5 +1,5 @@
 const path = require('node:path')
-const { app, BrowserWindow, dialog } = require('electron')
+const { app, BrowserWindow, dialog, nativeTheme } = require('electron')
 const {
   ensureBackend,
   findFreePort,
@@ -42,6 +42,8 @@ function createWindow(url) {
     width: 1280,
     height: 800,
     title: 'Week Planner',
+    // Tło do czasu wczytania strony (kolory `background` z frontend/src/styles.css).
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#14121f' : '#fbfaff',
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,

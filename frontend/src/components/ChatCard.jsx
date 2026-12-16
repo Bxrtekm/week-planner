@@ -247,7 +247,7 @@ export default function ChatCard({ onPlanChanged, reloadKey = 0 }) {
 
       <div ref={listRef} aria-live="polite" className="mt-4 flex-1 space-y-3 overflow-y-auto">
         {loadError && (
-          <p role="alert" className="text-sm text-red-600">
+          <p role="alert" className="text-sm text-danger">
             Nie udało się wczytać rozmowy: {loadError}
           </p>
         )}
@@ -297,12 +297,12 @@ export default function ChatCard({ onPlanChanged, reloadKey = 0 }) {
         )}
         {streaming && !liveText && <p className="text-sm text-muted">Asystent pisze…</p>}
         {streamError && (
-          <p role="alert" className="text-sm text-red-600">
+          <p role="alert" className="text-sm text-danger">
             {streamError}
           </p>
         )}
         {actionError && (
-          <p role="alert" className="text-sm text-red-600">
+          <p role="alert" className="text-sm text-danger">
             {actionError}
           </p>
         )}
@@ -321,7 +321,7 @@ export default function ChatCard({ onPlanChanged, reloadKey = 0 }) {
               send()
             }
           }}
-          className="mt-4 w-full rounded-lg border border-border bg-white px-3 py-2 text-sm outline-none focus:border-primary disabled:cursor-not-allowed disabled:bg-secondary"
+          className="mt-4 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-primary disabled:cursor-not-allowed disabled:bg-secondary"
         />
       ) : (
         <p role="status" className="mt-4 rounded-lg bg-secondary px-3 py-2 text-sm text-muted">

@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 const BUTTON_VARIANTS = {
   primary:
     'bg-gradient-to-r from-primary to-primary-2 text-white shadow-sm hover:opacity-90',
-  outline: 'border border-border bg-white text-foreground hover:bg-secondary',
+  outline: 'border border-border bg-surface text-foreground hover:bg-secondary',
   ghost: 'text-muted hover:bg-secondary hover:text-foreground',
   danger: 'bg-red-600 text-white hover:bg-red-700',
 }
@@ -21,7 +21,7 @@ export function Button({ variant = 'primary', className = '', type = 'button', .
 export function Card({ className = '', ...props }) {
   return (
     <div
-      className={`rounded-xl border border-border bg-white p-4 shadow-sm ${className}`}
+      className={`rounded-xl border border-border bg-surface p-4 shadow-sm ${className}`}
       {...props}
     />
   )
@@ -40,7 +40,7 @@ export function Modal({ open, title, onClose, children }) {
   if (!open) return null
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose()
       }}
@@ -49,7 +49,7 @@ export function Modal({ open, title, onClose, children }) {
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="max-h-full w-full max-w-lg overflow-y-auto rounded-xl bg-white p-6 shadow-xl"
+        className="max-h-full w-full max-w-lg overflow-y-auto rounded-xl bg-surface p-6 shadow-xl"
       >
         <h2 className="mb-4 text-lg font-semibold">{title}</h2>
         {children}
@@ -59,7 +59,7 @@ export function Modal({ open, title, onClose, children }) {
 }
 
 export const INPUT_CLASS =
-  'w-full rounded-lg border border-border bg-white px-3 py-2 text-sm outline-none focus:border-primary'
+  'w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-primary'
 
 export function Field({ label, children }) {
   return (
@@ -84,7 +84,7 @@ export function ConfirmDialog({
     <Modal open={open} title={title} onClose={onCancel}>
       {description && <p className="text-sm text-muted">{description}</p>}
       {error && (
-        <p role="alert" className="mt-3 text-sm text-red-600">
+        <p role="alert" className="mt-3 text-sm text-danger">
           {error}
         </p>
       )}

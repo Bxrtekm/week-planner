@@ -1,4 +1,5 @@
 from datetime import time
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -23,3 +24,9 @@ class PreferencesWrite(BaseModel):
 
 class PreferencesRead(PreferencesWrite):
     model_config = ConfigDict(from_attributes=True)
+
+
+class ThemePreference(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    theme: Literal["light", "dark", "system"]

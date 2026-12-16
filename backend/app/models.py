@@ -195,3 +195,7 @@ class Preferences(Base):
     weekend_start: Mapped[time] = mapped_column(Time)
     weekend_end: Mapped[time] = mapped_column(Time)
     break_minutes: Mapped[int]
+    # Motyw interfejsu: light / dark / system.
+    theme: Mapped[str] = mapped_column(
+        String, default="system", server_default="system"
+    )

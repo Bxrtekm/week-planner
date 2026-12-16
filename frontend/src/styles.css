@@ -1,16 +1,54 @@
 @import "tailwindcss";
 
+/* Motyw ustawia `lib/theme.js` jako data-theme na <html>. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 @theme {
-  --color-primary: #5b4bdb;
-  --color-primary-2: #8b5cf6;
+  --color-primary: #5b4bdb; /* tło pod białym tekstem */
+  --color-primary-2: #7c4ce6;
+  --color-accent: #5b4bdb; /* fiolet jako tekst */
   --color-background: #fbfaff;
+  --color-surface: #ffffff; /* karty, okna, pola */
   --color-foreground: #1e1b3a;
   --color-muted: #6b6889;
   --color-secondary: #f1eefc;
   --color-border: #e7e4f5;
+  --color-danger: #c81e1e; /* tekst błędu */
+  --color-overlay: rgb(30 27 58 / 0.4);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --color-primary: #6656e0;
+  --color-primary-2: #7c4ce6;
+  --color-accent: #b4a9ff;
+  --color-background: #14121f;
+  --color-surface: #1e1b2e;
+  --color-foreground: #eceaf8;
+  --color-muted: #a5a1c2;
+  --color-secondary: #2b2742;
+  --color-border: #39344f;
+  --color-danger: #fca5a5;
+  --color-overlay: rgb(0 0 0 / 0.6);
 }
 
 body {
   background-color: var(--color-background);
   color: var(--color-foreground);
+}
+
+/* Domyślna podpowiedź w polach jest za blada w jasnym motywie. */
+::placeholder {
+  color: var(--color-muted);
+}
+
+/* Zanim skrypt ustawi motyw, tło nie może błysnąć bielą w ciemnym systemie. */
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme]) body {
+    background-color: #14121f;
+  }
 }

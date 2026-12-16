@@ -1,6 +1,6 @@
 import { WEEKDAY_NAMES, formatTime, isSameDay } from '../lib/dates.js'
 import { layoutDay } from '../lib/layout.js'
-import { EVENT_KINDS, TASK_CLASSES } from '../lib/labels.js'
+import { DONE_TASK_CLASSES, EVENT_KINDS, TASK_CLASSES } from '../lib/labels.js'
 
 const START_HOUR = 7
 const END_HOUR = 21
@@ -10,7 +10,7 @@ const GRID_HEIGHT = (END_HOUR - START_HOUR) * 60 * PX_PER_MINUTE
 
 function itemClasses(item) {
   if (item.type === 'task') {
-    return `${TASK_CLASSES} ${item.done ? 'line-through opacity-60' : ''}`
+    return item.done ? DONE_TASK_CLASSES : TASK_CLASSES
   }
   return (EVENT_KINDS[item.kind] ?? EVENT_KINDS.other).classes
 }
@@ -32,7 +32,7 @@ function GridItem({ entry, onItemClick }) {
       }}
     >
       <span className="font-medium">{item.title}</span>
-      <span className="block opacity-80">{formatTime(item.start)}</span>
+      <span className="block">{formatTime(item.start)}</span>
     </button>
   )
 }
@@ -42,7 +42,7 @@ export default function TimeGrid({ days, items, today, onItemClick }) {
     <div className="max-h-[32rem] overflow-auto rounded-lg border border-border">
       <div className="flex" style={{ minWidth: days.length > 1 ? 560 : 0 }}>
         <div className="w-12 shrink-0 border-r border-border">
-          <div className="sticky top-0 z-10 h-9 border-b border-border bg-white" />
+          <div className="sticky top-0 z-10 h-9 border-b border-border bg-surface" />
           <div className="relative" style={{ height: GRID_HEIGHT }}>
             {HOURS.slice(1).map((hour) => (
               <span
@@ -65,7 +65,7 @@ export default function TimeGrid({ days, items, today, onItemClick }) {
               className={`min-w-0 flex-1 border-r border-border last:border-r-0 ${isToday ? 'bg-secondary/60' : ''}`}
             >
               <div
-                className={`sticky top-0 z-10 flex h-9 items-center justify-center border-b border-border text-xs ${isToday ? 'bg-secondary font-semibold text-primary' : 'bg-white text-muted'}`}
+                className={`sticky top-0 z-10 flex h-9 items-center justify-center border-b border-border text-xs ${isToday ? 'bg-secondary font-semibold text-accent' : 'bg-surface text-muted'}`}
               >
                 {weekday} {day.getDate()}
               </div>

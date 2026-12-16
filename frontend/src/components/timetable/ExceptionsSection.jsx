@@ -16,7 +16,7 @@ export default function ExceptionsSection({
   const [toDelete, setToDelete] = useState(null)
 
   return (
-    <Card className={disabled ? 'opacity-50' : ''}>
+    <Card className={disabled ? 'text-muted' : ''}>
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-lg font-semibold">3. Wyjątki z kalendarza akademickiego</h2>
         <Button variant="outline" disabled={disabled} onClick={() => setAdding(true)}>
@@ -45,7 +45,7 @@ export default function ExceptionsSection({
         </ul>
       )}
       {error && (
-        <p role="alert" className="mt-3 text-sm text-red-600">
+        <p role="alert" className="mt-3 text-sm text-danger">
           {error}
         </p>
       )}
