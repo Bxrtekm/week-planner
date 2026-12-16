@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button, Card, Field, INPUT_CLASS } from '../components/ui.jsx'
 import { apiGet, apiPut } from '../lib/api.js'
 import { assistantStatusText } from '../lib/assistantStatus.js'
+import { saveErrorMessage } from '../lib/forms.js'
 import { THEMES, pageTheme } from '../lib/theme.js'
 import { fromPreferences, toPayload, validatePreferences } from '../lib/preferences.js'
 
@@ -28,7 +29,7 @@ function ThemeSection() {
       await apiPut('/preferences/theme', { theme: value })
     } catch (e) {
       show(previous)
-      setError(e.message)
+      setError(saveErrorMessage(e))
     } finally {
       setPending(false)
     }

@@ -41,6 +41,11 @@ body {
   color: var(--color-foreground);
 }
 
+/* Domyślna podpowiedź w polach jest za blada w jasnym motywie. */
+::placeholder {
+  color: var(--color-muted);
+}
+
 /* Zanim skrypt ustawi motyw, tło nie może błysnąć bielą w ciemnym systemie. */
 @media (prefers-color-scheme: dark) {
   html:not([data-theme]) body {
