@@ -65,7 +65,7 @@ export default function EventFormModal({ event, defaultDate, onClose, onSaved })
       >
         <form className="space-y-3" onSubmit={submit} noValidate>
           {isSeries && (
-            <p className="rounded-lg bg-secondary px-3 py-2 text-sm text-primary">
+            <p className="rounded-lg bg-secondary px-3 py-2 text-sm text-accent">
               Zmiana dotyczy tylko tego terminu
             </p>
           )}
@@ -111,7 +111,7 @@ export default function EventFormModal({ event, defaultDate, onClose, onSaved })
             />
           </Field>
           {errors.length > 0 && (
-            <ul role="alert" className="space-y-1 text-sm text-red-600">
+            <ul role="alert" className="space-y-1 text-sm text-danger">
               {errors.map((message) => (
                 <li key={message}>{message}</li>
               ))}

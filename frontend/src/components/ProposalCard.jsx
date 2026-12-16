@@ -13,7 +13,7 @@ function PlanDetails({ payload }) {
             <span>
               {row.title}
               {row.afterDeadline && (
-                <span className="ml-1 text-xs font-medium text-amber-700">⚠ po terminie</span>
+                <span className="ml-1 text-xs font-medium text-amber-800 dark:text-amber-300">⚠ po terminie</span>
               )}
             </span>
           </li>
@@ -25,9 +25,9 @@ function PlanDetails({ payload }) {
 }
 
 const STATUS_CLASSES = {
-  applied: 'text-emerald-700',
+  applied: 'text-emerald-700 dark:text-emerald-300',
   rejected: 'text-muted',
-  failed: 'text-red-600',
+  failed: 'text-danger',
 }
 
 export default function ProposalCard({
@@ -39,10 +39,10 @@ export default function ProposalCard({
   const pending = proposal.status === 'pending'
   const danger = isDeleteProposal(proposal.kind)
   const isPlan = proposal.kind === 'schedule_plan'
-  const cardClasses = danger ? 'border-red-200 bg-red-50' : 'border-border bg-secondary/50'
+  const cardClasses = danger ? 'border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/50' : 'border-border bg-secondary/50'
   return (
     <div className={`rounded-lg border p-3 text-sm ${cardClasses}`}>
-      <p className={`font-medium ${danger ? 'text-red-700' : ''}`}>
+      <p className={`font-medium ${danger ? 'text-red-700 dark:text-red-300' : ''}`}>
         {proposalTitle(proposal.kind, proposal.payload)}
       </p>
       {isPlan ? (

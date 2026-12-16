@@ -75,19 +75,19 @@ export default function ImportPhotosModal({ onClose, onRead }) {
               />
             </Field>
             {fieldErrors[name] && (
-              <p role="alert" className="mt-1 text-sm text-red-600">
+              <p role="alert" className="mt-1 text-sm text-danger">
                 {fieldErrors[name]}
               </p>
             )}
           </div>
         ))}
         {pending && (
-          <p role="status" className="text-sm text-primary">
+          <p role="status" className="text-sm text-accent">
             Odczytuję zdjęcia… to może potrwać kilkanaście sekund
           </p>
         )}
         {error && (
-          <p role="alert" className="text-sm text-red-600">
+          <p role="alert" className="text-sm text-danger">
             {error}
           </p>
         )}

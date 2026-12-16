@@ -126,12 +126,12 @@ export default function TimetablePage() {
         </Button>
       </div>
       {loadError && (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-danger">
           {loadError}
         </p>
       )}
       {message && (
-        <p role="status" className="rounded-lg bg-secondary px-3 py-2 text-sm text-primary">
+        <p role="status" className="rounded-lg bg-secondary px-3 py-2 text-sm text-accent">
           {message}
         </p>
       )}

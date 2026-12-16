@@ -42,7 +42,7 @@ export default function TimeGrid({ days, items, today, onItemClick }) {
     <div className="max-h-[32rem] overflow-auto rounded-lg border border-border">
       <div className="flex" style={{ minWidth: days.length > 1 ? 560 : 0 }}>
         <div className="w-12 shrink-0 border-r border-border">
-          <div className="sticky top-0 z-10 h-9 border-b border-border bg-white" />
+          <div className="sticky top-0 z-10 h-9 border-b border-border bg-surface" />
           <div className="relative" style={{ height: GRID_HEIGHT }}>
             {HOURS.slice(1).map((hour) => (
               <span
@@ -65,7 +65,7 @@ export default function TimeGrid({ days, items, today, onItemClick }) {
               className={`min-w-0 flex-1 border-r border-border last:border-r-0 ${isToday ? 'bg-secondary/60' : ''}`}
             >
               <div
-                className={`sticky top-0 z-10 flex h-9 items-center justify-center border-b border-border text-xs ${isToday ? 'bg-secondary font-semibold text-primary' : 'bg-white text-muted'}`}
+                className={`sticky top-0 z-10 flex h-9 items-center justify-center border-b border-border text-xs ${isToday ? 'bg-secondary font-semibold text-accent' : 'bg-surface text-muted'}`}
               >
                 {weekday} {day.getDate()}
               </div>

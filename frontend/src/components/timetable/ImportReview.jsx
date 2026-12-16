@@ -22,9 +22,9 @@ import { describeException, formatDate, nextWeekLabel } from '../../lib/timetabl
 import ClassFormModal from './ClassFormModal.jsx'
 import ExceptionFormModal from './ExceptionFormModal.jsx'
 
-const WARNING_ROW = 'bg-amber-50'
+const WARNING_ROW = 'bg-amber-50 dark:bg-amber-950/40'
 const WARNING_MARK = (
-  <span className="mr-1 text-amber-600" title="Do sprawdzenia">
+  <span className="mr-1 text-amber-700 dark:text-amber-300" title="Do sprawdzenia">
     ⚠
   </span>
 )
@@ -107,7 +107,7 @@ export default function ImportReview({ proposalId, draft: initialDraft, onCancel
     <div className="space-y-4">
       <div
         role="status"
-        className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+        className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-100"
       >
         <p className="font-medium">Obecny plan zajęć zostanie zastąpiony.</p>
         <p>
@@ -127,7 +127,7 @@ export default function ImportReview({ proposalId, draft: initialDraft, onCancel
         )}
       </div>
 
-      <Card className={semesterWarning ? 'border-amber-400' : ''}>
+      <Card className={semesterWarning ? 'border-amber-400 dark:border-amber-600' : ''}>
         <h2 className="mb-3 text-lg font-semibold">
           {semesterWarning && WARNING_MARK}1. Semestr
         </h2>
@@ -157,7 +157,7 @@ export default function ImportReview({ proposalId, draft: initialDraft, onCancel
           </Field>
         </div>
         {semesterWarning && (
-          <p className="mt-3 text-sm text-amber-700">
+          <p className="mt-3 text-sm text-amber-800 dark:text-amber-300">
             Podaj nazwę oraz pierwszy i ostatni dzień zajęć — bez nich planu nie da się
             zapisać.
           </p>
@@ -183,8 +183,8 @@ export default function ImportReview({ proposalId, draft: initialDraft, onCancel
                   disabled={pending}
                   onClick={() => cycleWeek(index)}
                   className={`w-full rounded-lg border px-2 py-2 text-center text-sm transition hover:opacity-80 disabled:cursor-wait disabled:opacity-60 ${
-                    WEEK_TILE_CLASSES[week.label] ?? 'border-gray-300 bg-white text-gray-700'
-                  } ${weekFlags[index] ? 'ring-2 ring-amber-400' : ''}`}
+                    WEEK_TILE_CLASSES[week.label] ?? 'border-border bg-surface text-foreground'
+                  } ${weekFlags[index] ? 'ring-2 ring-amber-400 dark:ring-amber-500' : ''}`}
                 >
                   <span className="block text-base font-semibold">
                     {weekFlags[index] && '⚠ '}
@@ -329,7 +329,7 @@ export default function ImportReview({ proposalId, draft: initialDraft, onCancel
       </Card>
 
       {error && (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}

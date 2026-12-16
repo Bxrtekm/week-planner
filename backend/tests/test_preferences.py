@@ -50,3 +50,27 @@ def test_proposal_kind_schedule_plan_allowed(db):
     db.add(proposal)
     db.commit()
     assert proposal.id is not None
+
+
+def test_theme_defaults_to_system(client):
+    response = client.get("/api/preferences/theme")
+    assert response.status_code == 200
+    assert response.json() == {"theme": "system"}
+
+
+def test_theme_is_saved_independently_of_study_hours(client):
+    hours = {**DEFAULTS, "break_minutes": 30}
+    client.put("/api/preferences", json=hours)
+    response = client.put("/api/preferences/theme", json={"theme": "dark"})
+    assert response.status_code == 200
+    assert response.json() == {"theme": "dark"}
+    assert client.get("/api/preferences").json() == hours
+
+    client.put("/api/preferences", json=DEFAULTS)
+    assert client.get("/api/preferences/theme").json() == {"theme": "dark"}
+
+
+def test_unknown_theme_is_rejected(client):
+    response = client.put("/api/preferences/theme", json={"theme": "blue"})
+    assert response.status_code == 422
+    assert client.get("/api/preferences/theme").json() == {"theme": "system"}

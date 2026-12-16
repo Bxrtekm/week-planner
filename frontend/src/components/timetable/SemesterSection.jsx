@@ -53,7 +53,7 @@ export default function SemesterSection({ semester, onSave, error, pending }) {
         </Button>
       </form>
       {(localError || error) && (
-        <p role="alert" className="mt-3 text-sm text-red-600">
+        <p role="alert" className="mt-3 text-sm text-danger">
           {localError ?? error}
         </p>
       )}
