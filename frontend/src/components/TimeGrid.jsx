@@ -1,6 +1,6 @@
 import { WEEKDAY_NAMES, formatTime, isSameDay } from '../lib/dates.js'
 import { layoutDay } from '../lib/layout.js'
-import { EVENT_KINDS, TASK_CLASSES } from '../lib/labels.js'
+import { DONE_TASK_CLASSES, EVENT_KINDS, TASK_CLASSES } from '../lib/labels.js'
 
 const START_HOUR = 7
 const END_HOUR = 21
@@ -10,7 +10,7 @@ const GRID_HEIGHT = (END_HOUR - START_HOUR) * 60 * PX_PER_MINUTE
 
 function itemClasses(item) {
   if (item.type === 'task') {
-    return `${TASK_CLASSES} ${item.done ? 'line-through opacity-60' : ''}`
+    return item.done ? DONE_TASK_CLASSES : TASK_CLASSES
   }
   return (EVENT_KINDS[item.kind] ?? EVENT_KINDS.other).classes
 }
@@ -32,7 +32,7 @@ function GridItem({ entry, onItemClick }) {
       }}
     >
       <span className="font-medium">{item.title}</span>
-      <span className="block opacity-80">{formatTime(item.start)}</span>
+      <span className="block">{formatTime(item.start)}</span>
     </button>
   )
 }

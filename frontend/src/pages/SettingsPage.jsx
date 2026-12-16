@@ -20,7 +20,6 @@ function ThemeSection() {
   }
 
   const choose = async (value) => {
-    if (value === theme) return
     const previous = theme
     show(value)
     setError(null)

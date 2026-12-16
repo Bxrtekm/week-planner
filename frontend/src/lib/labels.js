@@ -8,6 +8,9 @@ export const EVENT_KINDS = {
 
 export const TASK_CLASSES = 'border-dashed border-emerald-500 bg-emerald-50 text-emerald-900 dark:border-emerald-500 dark:bg-emerald-950 dark:text-emerald-100'
 
+// Wygaszone kolorem, nie przezroczystością, żeby tekst był czytelny.
+export const DONE_TASK_CLASSES = 'border-dashed border-border bg-surface text-muted line-through'
+
 export const PRIORITIES = {
   low: { label: 'niski', classes: 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-100' },
   medium: { label: 'średni', classes: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-100' },

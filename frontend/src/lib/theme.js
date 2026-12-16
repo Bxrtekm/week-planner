@@ -39,13 +39,18 @@ export function pageTheme() {
   return instance
 }
 
-// Pobiera zapisany motyw przed pierwszym renderowaniem, żeby okno nie błysnęło
-// innym. Wybór jest w backendzie, nie w localStorage: spakowana aplikacja startuje
+// Pobiera zapisany motyw przed pierwszym renderowaniem, żeby aplikacja nie pokazała
+// się najpierw w innym (puste okno ma do tego czasu motyw systemu). Wybór jest w backendzie, nie w localStorage: spakowana aplikacja startuje
 // na losowym porcie, a localStorage jest osobne dla każdego adresu.
 export async function loadTheme(fetchTheme, apply, timeoutMs = LOAD_TIMEOUT_MS) {
   apply('system')
+  // Po czasie aplikacja już działa; spóźniona odpowiedź nadpisałaby wybór użytkownika.
+  let expired = false
   const saved = fetchTheme()
-    .then(({ theme }) => apply(theme))
+    .then(({ theme }) => {
+      if (!expired) apply(theme)
+    })
     .catch(() => {}) // zostaje motyw systemu
   await Promise.race([saved, new Promise((resolve) => setTimeout(resolve, timeoutMs))])
+  expired = true
 }

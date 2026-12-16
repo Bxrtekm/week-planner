@@ -71,4 +71,18 @@ describe('loadTheme', () => {
     await loadTheme(() => new Promise(() => {}), apply, 10)
     expect(apply.mock.calls).toEqual([['system']])
   })
+
+  it('spóźniona odpowiedź nie nadpisuje wyboru użytkownika', async () => {
+    const apply = vi.fn()
+    let answer
+    const late = new Promise((resolve) => {
+      answer = resolve
+    })
+    await loadTheme(() => late, apply, 10)
+    apply('light')
+    answer({ theme: 'dark' })
+    await late
+    await Promise.resolve()
+    expect(apply.mock.calls).toEqual([['system'], ['light']])
+  })
 })
