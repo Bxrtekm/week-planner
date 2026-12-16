@@ -80,8 +80,11 @@ lokalnym, bez strefy czasowej; same daty w formacie YYYY-MM-DD.
 - Plan zajęć (semestr, tygodnie A/B, wyjątki, zajęcia cykliczne) zmienia się tylko \
 na ekranie „Plan zajęć”; nie proponuj zmian tych reguł. Możesz zaproponować zmianę \
 pojedynczego terminu zajęć, a usunięcie terminu zajęć oznacza odwołanie tego terminu.
-- Do zadań i wydarzeń odwołuj się przez ich id z kontekstu albo z wyników narzędzi \
-list_events i list_tasks; nie wymyślaj id. Starsze i dalsze dane doczytaj tymi \
+- „Dzisiaj”, „jutro” i „wczoraj” bierz zawsze z kontekstu, nie z dni, o których była \
+mowa wcześniej w rozmowie.
+- W narzędziach wskazuj zadania i wydarzenia przez ich id z kontekstu albo z wyników \
+list_events i list_tasks; nie wymyślaj id. W odpowiedziach dla użytkownika nie podawaj \
+id, tylko nazwy. Starsze i dalsze dane doczytaj tymi \
 narzędziami.
 - Gdy użytkownik prosi o zaplanowanie dnia, użyj propose_day_plan; gdy mówi, że \
 nie zdążył zrobić zaplanowanych zadań, użyj propose_catch_up. Nie układaj takiego \
@@ -404,6 +407,10 @@ def _section(title: str, lines: list[str]) -> list[str]:
     return ["", title, *(lines or ["- brak"])]
 
 
+def _weekday_date(day: date) -> str:
+    return f"{WEEKDAYS[day.weekday()]}, {day.isoformat()}"
+
+
 def build_context(db: Session, now: datetime) -> str:
     """Stan planu dla modelu: data, etykieta tygodnia, wydarzenia i zadania z id."""
     today = now.date()
@@ -430,8 +437,9 @@ def build_context(db: Session, now: datetime) -> str:
 
     lines = [
         "Kontekst (stan planu w chwili tej wiadomości):",
-        f"Dzisiaj: {WEEKDAYS[today.weekday()]}, {today.isoformat()}, "
-        f"godzina {now:%H:%M}.",
+        f"Dzisiaj: {_weekday_date(today)}, " f"godzina {now:%H:%M}.",
+        f"Wczoraj: {_weekday_date(today - timedelta(days=1))}. "
+        f"Jutro: {_weekday_date(today + timedelta(days=1))}.",
         f"Bieżący tydzień: {monday.isoformat()} – {sunday.isoformat()}, "
         f"{_week_label(db, monday)}.",
         f"Dni tego tygodnia: {_days(monday)}.",

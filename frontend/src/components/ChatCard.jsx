@@ -236,7 +236,8 @@ export default function ChatCard({ onPlanChanged, reloadKey = 0 }) {
   const anyBusy = busyIds.size > 0
 
   return (
-    <Card className="flex h-full min-h-96 flex-col">
+    // Najwyżej wysokość okna: długa rozmowa przewija się w karcie, a pole zostaje widoczne.
+    <Card className="flex h-full max-h-[calc(100vh-3rem)] min-h-96 flex-col">
       <div className="flex items-center gap-2">
         <span className="flex size-8 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-primary-2 text-white">
           <Sparkles className="size-4" aria-hidden="true" />
@@ -255,7 +256,7 @@ export default function ChatCard({ onPlanChanged, reloadKey = 0 }) {
         </Button>
       </div>
 
-      <div ref={listRef} aria-live="polite" className="mt-4 flex-1 space-y-3 overflow-y-auto">
+      <div ref={listRef} aria-live="polite" className="mt-4 min-h-0 flex-1 space-y-3 overflow-y-auto">
         {loadError && (
           <p role="alert" className="text-sm text-danger">
             Nie udało się wczytać rozmowy: {loadError}
