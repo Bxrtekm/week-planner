@@ -132,7 +132,7 @@ def test_update_and_delete_proposals_validate_and_summarize(db):
     )
     assert target_id == task.id
     assert set(payload) == {"scheduled_start", "scheduled_end"}
-    assert summary == "Sprawozdanie z fizyki: planowanie"
+    assert summary == "Sprawozdanie z fizyki → pt 4.12, 14:00–15:00"
 
     task.scheduled_start = datetime(2026, 12, 4, 14, 0)
     task.scheduled_end = datetime(2026, 12, 4, 15, 0)

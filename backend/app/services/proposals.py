@@ -143,6 +143,10 @@ def summarize(kind: str, payload: dict, target: Task | Event | None) -> str:
         old, new = target.scheduled_start, payload.get("scheduled_start")
         if old is not None and new is not None and _as_dt(new) != old:
             return f"{target.title}: {_moment(old)} → {_moment(_as_dt(new))}"
+        if old is None and new is not None:
+            # Pierwsze zaplanowanie: użytkownik musi widzieć, na kiedy.
+            end = _as_dt(payload["scheduled_end"])
+            return f"{target.title} → {_range(_as_dt(new), end)}"
         return f"{target.title}: {_changed_fields(payload)}"
     if kind == "update_event":
         new = payload.get("start")

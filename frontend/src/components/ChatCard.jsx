@@ -1,6 +1,7 @@
 import { Sparkles } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, apiGet, apiPost } from '../lib/api.js'
+import { boldParts } from '../lib/messageText.js'
 import { inputAfterError, streamChat } from '../lib/sse.js'
 import ProposalCard from './ProposalCard.jsx'
 import { Button, Card } from './ui.jsx'
@@ -13,7 +14,13 @@ const NO_CONNECTION = 'Brak połączenia z aplikacją'
 const BULLET = /^\s*[-*•]\s+/
 const NUMBERED = /^\s*\d+[.)]\s+/
 
-// Tekst wiadomości jako zwykły tekst: akapity (puste linie) i proste listy.
+function Line({ text }) {
+  return boldParts(text).map((part, index) =>
+    part.bold ? <strong key={index}>{part.text}</strong> : part.text,
+  )
+}
+
+// Tekst wiadomości: akapity (puste linie), proste listy i pogrubienia.
 function MessageText({ text }) {
   const blocks = text.split(/\n{2,}/).filter((block) => block.trim() !== '')
   return (
@@ -24,7 +31,9 @@ function MessageText({ text }) {
           return (
             <ul key={index} className="list-disc space-y-0.5 pl-5">
               {lines.map((line, i) => (
-                <li key={i}>{line.replace(BULLET, '')}</li>
+                <li key={i}>
+                  <Line text={line.replace(BULLET, '')} />
+                </li>
               ))}
             </ul>
           )
@@ -33,14 +42,16 @@ function MessageText({ text }) {
           return (
             <ol key={index} className="list-decimal space-y-0.5 pl-5">
               {lines.map((line, i) => (
-                <li key={i}>{line.replace(NUMBERED, '')}</li>
+                <li key={i}>
+                  <Line text={line.replace(NUMBERED, '')} />
+                </li>
               ))}
             </ol>
           )
         }
         return (
           <p key={index} className="whitespace-pre-line">
-            {lines.join('\n')}
+            <Line text={lines.join('\n')} />
           </p>
         )
       })}
