@@ -4,6 +4,8 @@ const net = require('node:net')
 const path = require('node:path')
 
 const HEALTH_TIMEOUT_MS = 15000
+// Pierwszy start po instalacji bywa wolny (antywirus skanuje nowe pliki).
+const PACKAGED_HEALTH_TIMEOUT_MS = 60000
 const HEALTH_INTERVAL_MS = 300
 const STDERR_TAIL_LINES = 20
 
@@ -116,6 +118,7 @@ async function startPackagedBackend({ port, executable, dataDir }) {
     cwd: path.dirname(executable),
     env: packagedEnv(process.env, { port, dataDir }),
     log: openLog(dataDir),
+    timeoutMs: PACKAGED_HEALTH_TIMEOUT_MS,
   })
 }
 
@@ -132,7 +135,11 @@ function findFreePort() {
 }
 
 // Uruchamia proces backendu i czeka, aż /api/health odpowie.
-async function launch(command, args, { port, cwd, env, log = null }) {
+async function launch(
+  command,
+  args,
+  { port, cwd, env, log = null, timeoutMs = HEALTH_TIMEOUT_MS },
+) {
   const child = spawn(command, args, {
     cwd,
     windowsHide: true,
@@ -180,8 +187,8 @@ async function launch(command, args, { port, cwd, env, log = null }) {
     }, HEALTH_INTERVAL_MS)
     const deadline = setTimeout(() => {
       stopBackend()
-      finish(new Error(withTail('Backend nie odpowiedział w ciągu 15 s.')))
-    }, HEALTH_TIMEOUT_MS)
+      finish(new Error(withTail(`Backend nie odpowiedział w ciągu ${timeoutMs / 1000} s.`)))
+    }, timeoutMs)
   })
 }
 
