@@ -19,6 +19,7 @@ from app.schemas.chat import (
 )
 from app.schemas.proposals import ProposalRead
 from app.services.assistant import INTERRUPTED_SUFFIX, current_conversation, run_turn
+from app.services.chat_limit import ChatLimitExceeded, check_chat_limit
 from app.services.gemini_client import get_chat_model
 from app.services.llm import ChatModel, ModelNotConfigured
 
@@ -131,10 +132,17 @@ def stream_turn(model: ChatModel, user_text: str, now: datetime) -> Iterator[str
 
 @router.post("/messages")
 def post_message(
-    body: ChatMessageCreate, model: ChatModel = Depends(get_chat_model_dependency)
+    body: ChatMessageCreate,
+    model: ChatModel = Depends(get_chat_model_dependency),
+    db: Session = Depends(get_db),
 ):
+    now = datetime.now()
+    try:
+        check_chat_limit(db, now)
+    except ChatLimitExceeded as e:
+        raise HTTPException(status_code=429, detail=str(e)) from e
     return StreamingResponse(
-        stream_turn(model, body.content, datetime.now()),
+        stream_turn(model, body.content, now),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

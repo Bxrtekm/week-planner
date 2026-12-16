@@ -271,6 +271,18 @@ def test_tool_only_turn_saves_message_with_proposals(db):
     assert len(model.calls) == 2
 
 
+def test_empty_reply_is_explained_and_saved(db):
+    events, _ = _run(db, [[ToolCall("c1", "list_tasks", {})], []])
+
+    text = "Asystent nie zwrócił odpowiedzi. Spróbuj sformułować prośbę inaczej."
+    reply = _messages(db)[-1]
+    assert reply.content == text
+    assert events == [
+        {"type": "text", "text": text},
+        {"type": "done", "message_id": reply.id},
+    ]
+
+
 def test_loop_stops_after_five_rounds(db):
     script = [[ToolCall(f"c{i}", "list_tasks", {})] for i in range(6)]
     events, model = _run(db, script)
