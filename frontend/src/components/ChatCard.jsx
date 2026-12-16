@@ -1,7 +1,7 @@
 import { Sparkles } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, apiGet, apiPost } from '../lib/api.js'
-import { streamChat } from '../lib/sse.js'
+import { inputAfterError, streamChat } from '../lib/sse.js'
 import ProposalCard from './ProposalCard.jsx'
 import { Button, Card } from './ui.jsx'
 
@@ -147,8 +147,7 @@ export default function ChatCard({ onPlanChanged, reloadKey = 0 }) {
           setLiveText((text) => text + data.text)
         } else if (type === 'error') {
           setStreamError(data.message)
-          // Kod HTTP = odrzucone przed zapisem (np. limit): tekst wraca do pola.
-          if (data.status) setInput((current) => current || content)
+          setInput((current) => inputAfterError(current, content, data))
           if (data.status === 503) {
             setChat((current) => current && { ...current, configured: false })
           }

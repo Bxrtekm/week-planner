@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { parseSseChunk, streamChat } from './sse.js'
+import { inputAfterError, parseSseChunk, streamChat } from './sse.js'
 
 describe('parseSseChunk', () => {
   it('czyta dwa zdarzenia w jednym fragmencie', () => {
@@ -85,5 +85,19 @@ describe('streamChat', () => {
       type: 'error',
       data: { message: 'Brak połączenia z aplikacją' },
     })
+  })
+})
+
+describe('inputAfterError', () => {
+  it('przywraca wiadomość odrzuconą przed zapisem, np. przez limit', () => {
+    expect(inputAfterError('', 'Zaplanuj jutro', { status: 429 })).toBe('Zaplanuj jutro')
+  })
+
+  it('nie nadpisuje tekstu wpisanego w międzyczasie', () => {
+    expect(inputAfterError('Nowy', 'Stary', { status: 429 })).toBe('Nowy')
+  })
+
+  it('zapisanej wiadomości nie przywraca, żeby nie wysłać jej drugi raz', () => {
+    expect(inputAfterError('', 'Zaplanuj jutro', { message: 'Brak internetu' })).toBe('')
   })
 })
