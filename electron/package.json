@@ -1,13 +1,50 @@
 {
   "name": "week-planner-electron",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "Planer tygodnia dla studentów z asystentem AI",
+  "author": "Week Planner",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "start:prod": "electron . --prod"
+    "start:prod": "electron . --prod",
+    "dist": "electron-builder --win nsis --publish never"
+  },
+  "build": {
+    "appId": "pl.weekplanner.app",
+    "productName": "Week Planner",
+    "directories": {
+      "output": "dist",
+      "buildResources": "assets"
+    },
+    "files": [
+      "main.js",
+      "backend.js"
+    ],
+    "extraResources": [
+      {
+        "from": "../backend/dist/week-planner-backend",
+        "to": "backend"
+      }
+    ],
+    "electronLanguages": [
+      "pl",
+      "en-US"
+    ],
+    "npmRebuild": false,
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "Week Planner Setup.${ext}"
+    }
   },
   "devDependencies": {
-    "electron": "^45.2.2"
+    "electron": "45.2.2",
+    "electron-builder": "^26.18.0"
   }
 }

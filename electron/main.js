@@ -13,14 +13,31 @@ const FRONTEND_URL = 'http://127.0.0.1:5173'
 const backendDir = path.join(__dirname, '..', 'backend')
 
 // Tryb produkcyjny: spakowany backend na wolnym porcie serwuje też frontend.
-// Na razie z repozytorium (`npm run start:prod -w electron`); instalator to #21.
+// W zainstalowanej aplikacji backend leży w `resources/backend`, a przy próbie
+// z repozytorium (`npm run start:prod -w electron`) w `backend/dist`.
 const production = app.isPackaged || process.argv.includes('--prod')
 const packagedBackend = path.join(
-  backendDir,
-  'dist',
-  'week-planner-backend',
+  app.isPackaged
+    ? path.join(process.resourcesPath, 'backend')
+    : path.join(backendDir, 'dist', 'week-planner-backend'),
   process.platform === 'win32' ? 'week-planner-backend.exe' : 'week-planner-backend',
 )
+
+// Katalog danych zainstalowanej aplikacji: %APPDATA%\Week Planner.
+if (app.isPackaged && !app.commandLine.hasSwitch('user-data-dir')) {
+  app.setPath('userData', path.join(app.getPath('appData'), 'Week Planner'))
+}
+
+// Druga kopia startowałaby drugi backend na tej samej bazie; zamiast tego pokazuje
+// okno pierwszej. `npm run dev` może działać obok zainstalowanej aplikacji.
+const duplicate = production && !app.requestSingleInstanceLock()
+if (duplicate) app.quit()
+let mainWindow = null
+app.on('second-instance', () => {
+  if (!mainWindow) return // pierwsza kopia jeszcze się uruchamia
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.focus()
+})
 
 // Zwraca adres, który ma otworzyć okno.
 async function startBackend() {
@@ -50,6 +67,10 @@ function createWindow(url) {
     },
   })
   window.loadURL(url)
+  mainWindow = window
+  window.on('closed', () => {
+    mainWindow = null
+  })
 }
 
 let quitting = false
@@ -58,6 +79,7 @@ app.on('before-quit', () => {
 })
 
 app.whenReady().then(async () => {
+  if (duplicate) return
   let url
   try {
     url = await startBackend()
