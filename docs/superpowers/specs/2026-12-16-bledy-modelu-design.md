@@ -41,6 +41,13 @@ może zużyć go wszystkim).
 Nie ma sensu: każde zapytanie zawiera bieżącą godzinę, aktualny plan i historię, więc
 się nie powtarza, a stara odpowiedź mogłaby opisywać nieaktualny plan.
 
+## Ponowienie przy przeciążeniu
+
+Dodane po testach końcowych, w których Gemini często odpowiadał kodem 503. Zapytanie
+(czat i odczyt zdjęć) jest ponawiane raz, po 2 sekundach, tylko po kodzie 503 i tylko
+gdy użytkownik nie dostał jeszcze fragmentu odpowiedzi.
+
 ## Poza zakresem
 
-Automatyczne ponawianie (zużywa limit, użytkownik może wysłać wiadomość ponownie).
+Ponawianie innych błędów (limit, klucz, sieć, czas) i więcej niż jedna dodatkowa próba:
+dłuższego przeciążenia nie rozwiążą, a zużywają limit i wydłużają czekanie.

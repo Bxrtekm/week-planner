@@ -2,12 +2,13 @@
 
 Wywoływanie funkcji jest ręczne (pętlę prowadzi `services/assistant.py`), odpowiedź
 przychodzi strumieniem. Odczyt zdjęć (`GeminiVisionModel`) to jedno zapytanie z
-odpowiedzią w zadanym schemacie JSON. Każdy błąd zapytania zamienia się na
-`ModelError`.
+odpowiedzią w zadanym schemacie JSON. Przeciążenie Gemini (503) jest raz ponawiane,
+każdy inny błąd zapytania od razu zamienia się na `ModelError`.
 """
 
 import json
 import logging
+import time
 import uuid
 from collections.abc import Iterator
 from typing import Any
@@ -39,6 +40,8 @@ logger = logging.getLogger(__name__)
 LOCAL_ID_PREFIX = "local-"
 # Limit czasu jednego zapytania (ms); bez niego SDK czeka bez końca.
 TIMEOUT_MS = 60_000
+# Przerwa przed jedynym ponowieniem po przeciążeniu Gemini (s).
+RETRY_DELAY_S = 2
 
 
 def _api_id(call_id: str) -> str | None:
@@ -167,6 +170,15 @@ def map_error(error: Exception) -> ModelError:
     return ModelUnavailable()
 
 
+def _wait_if_overloaded(error: Exception) -> bool:
+    """Po przeciążeniu Gemini (503) czeka chwilę; `True` = warto ponowić zapytanie."""
+    if not (isinstance(error, errors.APIError) and error.code == 503):
+        return False
+    logger.warning("Gemini przeciążony, ponawiam za %s s: %r", RETRY_DELAY_S, error)
+    time.sleep(RETRY_DELAY_S)
+    return True
+
+
 class GeminiChatModel:
     def __init__(self, api_key: str, model: str):
         self._client = genai.Client(
@@ -184,17 +196,24 @@ class GeminiChatModel:
                 disable=True
             ),
         )
-        try:
-            chunks = self._client.models.generate_content_stream(
-                model=self._model,
-                contents=to_gemini_contents(messages),
-                config=request_config,
-            )
-            for chunk in chunks:
-                yield from _parse_chunk(chunk)
-        except Exception as e:  # API, sieć, przerwany strumień
-            logger.warning("Zapytanie do Gemini nie powiodło się: %r", e)
-            raise map_error(e) from e
+        contents = to_gemini_contents(messages)
+        can_retry = True
+        while True:
+            try:
+                for chunk in self._client.models.generate_content_stream(
+                    model=self._model, contents=contents, config=request_config
+                ):
+                    for item in _parse_chunk(chunk):
+                        # Druga próba powtórzyłaby to, co już przekazaliśmy dalej.
+                        can_retry = False
+                        yield item
+                return
+            except Exception as e:  # API, sieć, przerwany strumień
+                if can_retry and _wait_if_overloaded(e):
+                    can_retry = False
+                    continue
+                logger.warning("Zapytanie do Gemini nie powiodło się: %r", e)
+                raise map_error(e) from e
 
 
 def get_chat_model() -> ChatModel:
@@ -223,13 +242,21 @@ class GeminiVisionModel:
             response_mime_type="application/json",
             response_json_schema=schema,
         )
-        try:
-            response = self._client.models.generate_content(
+
+        def generate() -> str | None:
+            return self._client.models.generate_content(
                 model=self._model,
                 contents=[types.Content(role="user", parts=parts)],
                 config=request_config,
-            )
-            text = response.text
+            ).text
+
+        try:
+            try:
+                text = generate()
+            except errors.APIError as e:
+                if not _wait_if_overloaded(e):
+                    raise
+                text = generate()
         except Exception as e:  # API, sieć
             logger.warning("Odczyt zdjęć przez Gemini nie powiódł się: %r", e)
             raise map_error(e) from e

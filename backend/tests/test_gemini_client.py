@@ -15,6 +15,7 @@ from app.services.gemini_client import (
     get_vision_model,
 )
 from app.services.llm import (
+    ModelError,
     ModelKeyRejected,
     ModelNotConfigured,
     ModelOffline,
@@ -32,6 +33,33 @@ SPEC = ToolSpec(
     "Lista zadań",
     {"type": "object", "properties": {"status": {"type": "string"}}},
 )
+
+
+OVERLOADED = errors.ServerError(503, {"error": {"message": "high demand"}})
+
+
+@pytest.fixture(autouse=True)
+def delays(monkeypatch):
+    """Testy nie czekają; lista przerw przed ponowieniami."""
+    slept = []
+    monkeypatch.setattr(gemini_client.time, "sleep", slept.append)
+    return slept
+
+
+def _attempts(monkeypatch, method, *attempts):
+    """Podstawia `genai.Client`: każda próba to wynik albo błąd; zwraca ich liczbę."""
+    made = []
+
+    def call(**kwargs):
+        made.append(kwargs)
+        result = attempts[len(made) - 1]
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    client = SimpleNamespace(models=SimpleNamespace(**{method: call}))
+    monkeypatch.setattr(gemini_client.genai, "Client", lambda **kwargs: client)
+    return made
 
 
 def _fake_client(monkeypatch, chunks_or_error):
@@ -239,6 +267,64 @@ def test_stream_maps_error_raised_after_first_chunk(monkeypatch):
         next(stream)
 
 
+def _stream(text):
+    return list(
+        GeminiChatModel("k", "m").stream(
+            system="", messages=[{"role": "user", "text": text}], tools=[]
+        )
+    )
+
+
+def test_stream_retries_once_when_gemini_is_overloaded(monkeypatch, delays):
+    made = _attempts(
+        monkeypatch,
+        "generate_content_stream",
+        OVERLOADED,
+        [_chunk(types.Part(text="Gotowe"))],
+    )
+    assert _stream("Hej") == [TextDelta("Gotowe")]
+    assert len(made) == 2 and made[0] == made[1]
+    assert delays == [gemini_client.RETRY_DELAY_S]
+
+
+def test_stream_gives_up_after_second_overload(monkeypatch, delays):
+    made = _attempts(monkeypatch, "generate_content_stream", OVERLOADED, OVERLOADED, [])
+    with pytest.raises(ModelUnavailable):
+        _stream("Hej")
+    assert len(made) == 2 and len(delays) == 1
+
+
+def test_stream_does_not_retry_after_visible_text(monkeypatch, delays):
+    # Druga próba powtórzyłaby tekst, który użytkownik już widzi.
+    def chunks():
+        yield _chunk(types.Part(text="Część"))
+        raise OVERLOADED
+
+    made = _attempts(monkeypatch, "generate_content_stream", chunks(), [])
+    stream = GeminiChatModel("k", "m").stream(system="", messages=[], tools=[])
+    assert next(stream) == TextDelta("Część")
+    with pytest.raises(ModelUnavailable):
+        next(stream)
+    assert len(made) == 1 and delays == []
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        errors.ClientError(429, {"error": {"message": "quota"}}),
+        errors.ClientError(400, BAD_KEY),
+        errors.ServerError(504, {"error": {"message": "x"}}),
+        httpx2.ReadTimeout("czas"),
+        httpx2.ConnectError("dns"),
+    ],
+)
+def test_other_errors_are_not_retried(monkeypatch, delays, error):
+    made = _attempts(monkeypatch, "generate_content_stream", error, [])
+    with pytest.raises(ModelError):
+        _stream("Hej")
+    assert len(made) == 1 and delays == []
+
+
 def test_get_chat_model_requires_key(monkeypatch):
     monkeypatch.setattr(config, "GEMINI_API_KEY", None)
     with pytest.raises(ModelNotConfigured) as raised:
@@ -311,6 +397,20 @@ def test_vision_model_maps_errors(monkeypatch, response, expected):
     model = GeminiVisionModel("klucz-testowy", "gemini-test")
     with pytest.raises(expected):
         model.extract_json(prompt="", images=[], schema={})
+
+
+def test_vision_model_retries_once_when_gemini_is_overloaded(monkeypatch, delays):
+    model_args = {"prompt": "", "images": [], "schema": {}}
+    made = _attempts(
+        monkeypatch, "generate_content", OVERLOADED, _json_response('{"a": 1}')
+    )
+    assert GeminiVisionModel("k", "m").extract_json(**model_args) == {"a": 1}
+    assert len(made) == 2 and delays == [gemini_client.RETRY_DELAY_S]
+
+    made = _attempts(monkeypatch, "generate_content", OVERLOADED, OVERLOADED, None)
+    with pytest.raises(ModelUnavailable):
+        GeminiVisionModel("k", "m").extract_json(**model_args)
+    assert len(made) == 2
 
 
 def test_get_vision_model_requires_key(monkeypatch):
