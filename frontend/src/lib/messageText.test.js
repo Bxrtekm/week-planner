@@ -16,6 +16,12 @@ describe('boldParts', () => {
     expect(boldParts('2 ** 3')).toEqual([{ text: '2 ** 3', bold: false }])
   })
 
+  it('nie zjada gwiazdek potęgowania', () => {
+    for (const text of ['x**2 + y**2', '2**3**2', 'ą**2 i b**2']) {
+      expect(boldParts(text)).toEqual([{ text, bold: false }])
+    }
+  })
+
   it('pusty tekst nie ma części', () => {
     expect(boldParts('')).toEqual([])
   })

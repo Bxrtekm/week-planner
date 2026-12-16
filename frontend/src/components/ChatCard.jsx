@@ -236,7 +236,7 @@ export default function ChatCard({ onPlanChanged, reloadKey = 0 }) {
   const anyBusy = busyIds.size > 0
 
   return (
-    // Najwyżej wysokość okna: długa rozmowa przewija się w karcie, a pole zostaje widoczne.
+    // Najwyżej wysokość okna: długa rozmowa przewija się w karcie, nie wydłuża strony.
     <Card className="flex h-full max-h-[calc(100vh-3rem)] min-h-96 flex-col">
       <div className="flex items-center gap-2">
         <span className="flex size-8 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-primary-2 text-white">

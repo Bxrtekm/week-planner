@@ -66,7 +66,7 @@ Znaleziony i poprawiony błąd: karta pierwszego zaplanowania nie pokazywała cz
 1. „Co mam zaplanowane jutro?” → odpowiedź zgodna z siatką.
 2. „Dodaj zadanie: nauka na kolokwium” → asystent dopytuje o czas, zamiast zgadywać.
 3. Po rozmowie o piątku zapytaj „Co mam jutro?” → odpowiedź dotyczy czwartku.
-4. Przy długiej rozmowie pole wiadomości zostaje widoczne.
+4. Długa rozmowa przewija się wewnątrz karty czatu i nie wydłuża strony.
 
 Znalezione i poprawione błędy: „jutro” liczone od piątku z wcześniejszej wiadomości,
 wewnętrzne numery `id` w odpowiedziach, gwiazdki zamiast pogrubień, czat rozciągający

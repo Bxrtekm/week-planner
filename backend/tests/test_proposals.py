@@ -155,6 +155,49 @@ def test_update_and_delete_proposals_validate_and_summarize(db):
     assert deleted == "Sprawozdanie z fizyki · pt 4.12, 14:00–15:00"
 
 
+def test_summary_shows_every_change_made_with_new_time(db):
+    task = Task(title="Projekt", estimated_minutes=60)
+    event = Event(
+        title="Spotkanie",
+        start=datetime(2026, 12, 4, 14, 0),
+        end=datetime(2026, 12, 4, 15, 0),
+    )
+    db.add_all([task, event])
+    db.commit()
+    change = {
+        "task_id": task.id,
+        "scheduled_start": "2026-12-31T23:00:00",
+        "scheduled_end": "2027-01-01T01:00:00",
+        "priority": "high",
+        "status": "done",
+    }
+    first = build_proposal(db, "update_task", change)[2]
+    assert (
+        first == "Projekt → czw 31.12, 23:00–pt 1.1 01:00 · zmiana: priorytet, status"
+    )
+
+    task.scheduled_start = datetime(2026, 12, 4, 14, 0)
+    task.scheduled_end = datetime(2026, 12, 4, 16, 0)
+    db.commit()
+    move = build_proposal(db, "update_task", change)[2]
+    assert move == (
+        "Projekt: pt 4.12 14:00 → czw 31.12 23:00 · zmiana: priorytet, status"
+    )
+
+    # Inna długość: sam nowy początek ukryłby zmianę końca.
+    longer = build_proposal(
+        db,
+        "update_event",
+        {
+            "event_id": event.id,
+            "start": "2026-12-04T18:00:00",
+            "end": "2026-12-04T21:00:00",
+            "title": "Narada",
+        },
+    )[2]
+    assert longer == ("Spotkanie: pt 4.12 14:00 → pt 4.12, 18:00–21:00 · zmiana: tytuł")
+
+
 def test_apply_create_task_creates_task(db):
     proposal = _propose(db, "create_task", title="Zakupy", estimated_minutes=30)
     result = apply_proposal(db, proposal)

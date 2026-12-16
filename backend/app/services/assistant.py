@@ -437,7 +437,7 @@ def build_context(db: Session, now: datetime) -> str:
 
     lines = [
         "Kontekst (stan planu w chwili tej wiadomości):",
-        f"Dzisiaj: {_weekday_date(today)}, " f"godzina {now:%H:%M}.",
+        f"Dzisiaj: {_weekday_date(today)}, godzina {now:%H:%M}.",
         f"Wczoraj: {_weekday_date(today - timedelta(days=1))}. "
         f"Jutro: {_weekday_date(today + timedelta(days=1))}.",
         f"Bieżący tydzień: {monday.isoformat()} – {sunday.isoformat()}, "
