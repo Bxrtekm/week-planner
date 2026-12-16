@@ -7,10 +7,11 @@
   ],
   "scripts": {
     "dev": "concurrently -k -n vite,electron -c cyan,magenta \"npm run dev -w frontend\" \"wait-on tcp:127.0.0.1:5173 && npm start -w electron\"",
-    "test": "npm run test -w frontend",
+    "test": "npm run test -w frontend && node --test \"electron/*.test.js\" \"scripts/*.test.js\"",
     "lint": "npm run lint -w frontend",
     "build": "npm run build -w frontend",
-    "package:backend": "npm run build && node scripts/package-backend.js"
+    "package:backend": "npm run build && node scripts/package-backend.js",
+    "package": "npm run build && node scripts/package-backend.js --require-key && npm run dist -w electron"
   },
   "devDependencies": {
     "concurrently": "^10.0.6",

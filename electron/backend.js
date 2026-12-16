@@ -57,6 +57,51 @@ async function ensureBackend({ port, backendDir }) {
   )
 }
 
+// Ustawienia, których spakowany backend nie może przejąć z systemu: baza i frontend
+// są w ustalonych miejscach, a klucz i model w paczce.
+const OWN_SETTINGS = new Set([
+  'BACKEND_PORT',
+  'DATA_DIR',
+  'DATABASE_URL',
+  'FRONTEND_DIST',
+  'GEMINI_API_KEY',
+  'GEMINI_MODEL',
+])
+
+function packagedEnv(base, { port, dataDir }) {
+  // Windows nie rozróżnia wielkości liter w nazwach zmiennych.
+  const kept = Object.entries(base).filter(([name]) => !OWN_SETTINGS.has(name.toUpperCase()))
+  return { ...Object.fromEntries(kept), BACKEND_PORT: String(port), DATA_DIR: dataDir }
+}
+
+// Dziennik backendu: zainstalowana aplikacja nie ma terminala. Poprzednie uruchomienie
+// zostaje w `backend.old.log`. Problem z plikiem nie może zatrzymać aplikacji.
+function openLog(dataDir) {
+  let file = null
+  try {
+    fs.mkdirSync(dataDir, { recursive: true })
+    const current = path.join(dataDir, 'backend.log')
+    if (fs.existsSync(current)) fs.renameSync(current, path.join(dataDir, 'backend.old.log'))
+    file = fs.openSync(current, 'w')
+  } catch (error) {
+    console.error(`[backend] brak dziennika: ${error.message}`)
+  }
+  return {
+    write(text) {
+      if (file === null) return
+      try {
+        fs.writeSync(file, text)
+      } catch {
+        // np. pełny dysk
+      }
+    },
+    close() {
+      if (file !== null) fs.closeSync(file)
+      file = null
+    },
+  }
+}
+
 // Tryb produkcyjny: backend spakowany PyInstallerem (`npm run package:backend`),
 // baza w `dataDir` (katalog danych użytkownika).
 async function startPackagedBackend({ port, executable, dataDir }) {
@@ -69,12 +114,8 @@ async function startPackagedBackend({ port, executable, dataDir }) {
   await launch(executable, [], {
     port,
     cwd: path.dirname(executable),
-    env: {
-      ...process.env,
-      BACKEND_PORT: String(port),
-      DATA_DIR: dataDir,
-      PYTHONIOENCODING: 'utf-8',
-    },
+    env: packagedEnv(process.env, { port, dataDir }),
+    log: openLog(dataDir),
   })
 }
 
@@ -91,7 +132,7 @@ function findFreePort() {
 }
 
 // Uruchamia proces backendu i czeka, aż /api/health odpowie.
-async function launch(command, args, { port, cwd, env }) {
+async function launch(command, args, { port, cwd, env, log = null }) {
   const child = spawn(command, args, {
     cwd,
     windowsHide: true,
@@ -105,6 +146,7 @@ async function launch(command, args, { port, cwd, env }) {
   child.stderr.setEncoding('utf8')
   child.stderr.on('data', (chunk) => {
     process.stderr.write(chunk)
+    log?.write(chunk)
     stderrTail.push(...chunk.split(/\r?\n/).filter(Boolean))
     stderrTail.splice(0, Math.max(0, stderrTail.length - STDERR_TAIL_LINES))
   })
@@ -114,6 +156,7 @@ async function launch(command, args, { port, cwd, env }) {
   child.once('exit', () => {
     if (backendProcess === child) backendProcess = null
   })
+  child.once('close', () => log?.close())
 
   await new Promise((resolve, reject) => {
     let settled = false
@@ -149,4 +192,11 @@ function stopBackend() {
   }
 }
 
-module.exports = { ensureBackend, findFreePort, startPackagedBackend, stopBackend }
+module.exports = {
+  ensureBackend,
+  findFreePort,
+  openLog,
+  packagedEnv,
+  startPackagedBackend,
+  stopBackend,
+}

@@ -10,10 +10,12 @@ datas = [
     ("alembic.ini", "."),
     ("../frontend/dist", "frontend_dist"),
 ]
-# Klucz Gemini jest wbudowywany w paczkę: `.env` trafia obok pakietu `app`, gdzie
-# szuka go `config.py`. Każdy z paczką może go odczytać — nie publikować instalatora.
-if os.path.isfile(".env"):
-    datas.append((".env", "."))
+# Klucz Gemini jest wbudowywany w paczkę: `.env` (tylko klucz i model, przygotowany
+# przez scripts/package-backend.js) trafia obok pakietu `app`, gdzie szuka go
+# `config.py`. Każdy z paczką może go odczytać — nie publikować instalatora.
+package_env = os.path.join(SPECPATH, "build", "package-env", ".env")
+if os.path.isfile(package_env):
+    datas.append((package_env, "."))
 
 a = Analysis(
     ["run.py"],
