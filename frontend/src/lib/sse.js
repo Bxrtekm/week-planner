@@ -71,3 +71,9 @@ export async function streamChat(content, { onEvent, signal } = {}) {
     emit({ type: 'error', data: { message: NO_CONNECTION } })
   }
 }
+
+// Treść pola po błędzie. Kod HTTP = wiadomość odrzucona przed zapisem (np. limit),
+// więc tekst wraca do pola; bez kodu wiadomość zwykle jest już w rozmowie.
+export function inputAfterError(current, sent, error) {
+  return error.status ? current || sent : current
+}

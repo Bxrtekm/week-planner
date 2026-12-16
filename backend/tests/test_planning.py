@@ -292,3 +292,71 @@ def test_apply_plan_block_already_started_fails(db):
     db.refresh(first)
     db.refresh(second)
     assert first.scheduled_start is None and second.scheduled_start is None
+
+
+def test_apply_plan_task_deleted_meanwhile_fails(db):
+    first = add_task(db, "Pierwsze", 60)
+    second = add_task(db, "Drugie", 30)
+    proposal = proposal_for(db, build_day_plan(db, DAY, now=at(7)))
+    db.delete(second)
+    db.commit()
+    result = apply_proposal(db, proposal, now=at(7))
+    assert result.status == "failed"
+    assert "Drugie zostało usunięte" in result.error
+    db.refresh(first)
+    assert first.scheduled_start is None
+
+
+def test_apply_plan_task_renamed_meanwhile_fails(db):
+    task = add_task(db, "Pierwsze", 60)
+    proposal = proposal_for(db, build_day_plan(db, DAY, now=at(7)))
+    task.title = "Inne zadanie"
+    db.commit()
+    result = apply_proposal(db, proposal, now=at(7))
+    assert result.status == "failed"
+    assert "Inne zadanie zmieniło się od czasu propozycji" in result.error
+    db.refresh(task)
+    assert task.scheduled_start is None
+
+
+def test_apply_plan_with_overlapping_blocks_fails(db):
+    first = add_task(db, "Pierwsze", 60)
+    second = add_task(db, "Drugie", 60)
+    payload = build_day_plan(db, DAY, now=at(7))
+    payload["items"][1]["start"] = at(8, 30).isoformat()
+    payload["items"][1]["end"] = at(9, 30).isoformat()
+    result = apply_proposal(db, proposal_for(db, payload), now=at(7))
+    assert result.status == "failed"
+    assert "nakłada się na" in result.error
+    db.refresh(first)
+    db.refresh(second)
+    assert first.scheduled_start is None and second.scheduled_start is None
+
+
+def test_event_over_midnight_blocks_both_days(db):
+    next_day = date(2026, 12, 10)
+    add_event(db, "Nocny wyjazd", at(18), at(10, day=next_day))
+    add_task(db, "Nauka", 60)
+    add_event(db, "Zajęcia", at(8), at(17))
+    with pytest.raises(NothingToPlan):  # zostaje 17:15–17:45
+        build_day_plan(db, DAY, now=at(7))
+    payload = build_day_plan(db, next_day, now=at(7))
+    assert items(payload) == [
+        ("Nauka", "2026-12-10T10:15:00", "2026-12-10T11:15:00"),
+    ]
+
+
+def test_apply_plan_ignores_event_cancelled_meanwhile_and_keeps_others(db):
+    event = add_event(db, "Wykład", at(8), at(10))
+    task = add_task(db, "Nauka", 60)
+    proposal = proposal_for(db, build_day_plan(db, DAY, now=at(7)))
+    event.is_cancelled = True
+    db.commit()
+    assert apply_proposal(db, proposal, now=at(7)).status == "applied"
+    db.refresh(task)
+    assert task.scheduled_start == at(10, 15)
+    # Odwołane wydarzenie nie zajmuje już czasu w kolejnym planie.
+    add_task(db, "Projekt", 60)
+    assert items(build_day_plan(db, DAY, now=at(7))) == [
+        ("Projekt", "2026-12-09T08:00:00", "2026-12-09T09:00:00"),
+    ]

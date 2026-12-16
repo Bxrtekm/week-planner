@@ -1,7 +1,8 @@
 import { Sparkles } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, apiGet, apiPost } from '../lib/api.js'
-import { streamChat } from '../lib/sse.js'
+import { boldParts } from '../lib/messageText.js'
+import { inputAfterError, streamChat } from '../lib/sse.js'
 import ProposalCard from './ProposalCard.jsx'
 import { Button, Card } from './ui.jsx'
 
@@ -13,7 +14,13 @@ const NO_CONNECTION = 'Brak połączenia z aplikacją'
 const BULLET = /^\s*[-*•]\s+/
 const NUMBERED = /^\s*\d+[.)]\s+/
 
-// Tekst wiadomości jako zwykły tekst: akapity (puste linie) i proste listy.
+function Line({ text }) {
+  return boldParts(text).map((part, index) =>
+    part.bold ? <strong key={index}>{part.text}</strong> : part.text,
+  )
+}
+
+// Tekst wiadomości: akapity (puste linie), proste listy i pogrubienia.
 function MessageText({ text }) {
   const blocks = text.split(/\n{2,}/).filter((block) => block.trim() !== '')
   return (
@@ -24,7 +31,9 @@ function MessageText({ text }) {
           return (
             <ul key={index} className="list-disc space-y-0.5 pl-5">
               {lines.map((line, i) => (
-                <li key={i}>{line.replace(BULLET, '')}</li>
+                <li key={i}>
+                  <Line text={line.replace(BULLET, '')} />
+                </li>
               ))}
             </ul>
           )
@@ -33,14 +42,16 @@ function MessageText({ text }) {
           return (
             <ol key={index} className="list-decimal space-y-0.5 pl-5">
               {lines.map((line, i) => (
-                <li key={i}>{line.replace(NUMBERED, '')}</li>
+                <li key={i}>
+                  <Line text={line.replace(NUMBERED, '')} />
+                </li>
               ))}
             </ol>
           )
         }
         return (
           <p key={index} className="whitespace-pre-line">
-            {lines.join('\n')}
+            <Line text={lines.join('\n')} />
           </p>
         )
       })}
@@ -147,8 +158,7 @@ export default function ChatCard({ onPlanChanged, reloadKey = 0 }) {
           setLiveText((text) => text + data.text)
         } else if (type === 'error') {
           setStreamError(data.message)
-          // Kod HTTP = odrzucone przed zapisem (np. limit): tekst wraca do pola.
-          if (data.status) setInput((current) => current || content)
+          setInput((current) => inputAfterError(current, content, data))
           if (data.status === 503) {
             setChat((current) => current && { ...current, configured: false })
           }
@@ -226,7 +236,8 @@ export default function ChatCard({ onPlanChanged, reloadKey = 0 }) {
   const anyBusy = busyIds.size > 0
 
   return (
-    <Card className="flex h-full min-h-96 flex-col">
+    // Najwyżej wysokość okna: długa rozmowa przewija się w karcie, nie wydłuża strony.
+    <Card className="flex h-full max-h-[calc(100vh-3rem)] min-h-96 flex-col">
       <div className="flex items-center gap-2">
         <span className="flex size-8 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-primary-2 text-white">
           <Sparkles className="size-4" aria-hidden="true" />
@@ -245,7 +256,7 @@ export default function ChatCard({ onPlanChanged, reloadKey = 0 }) {
         </Button>
       </div>
 
-      <div ref={listRef} aria-live="polite" className="mt-4 flex-1 space-y-3 overflow-y-auto">
+      <div ref={listRef} aria-live="polite" className="mt-4 min-h-0 flex-1 space-y-3 overflow-y-auto">
         {loadError && (
           <p role="alert" className="text-sm text-danger">
             Nie udało się wczytać rozmowy: {loadError}

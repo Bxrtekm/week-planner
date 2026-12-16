@@ -117,6 +117,19 @@ def _changed_fields(payload: dict) -> str:
     return ", ".join(labels)
 
 
+def _other_changes(payload: dict, *shown: str) -> str:
+    """Zmiany spoza pokazanego czasu; użytkownik ma widzieć wszystko, co zatwierdza."""
+    rest = {field: value for field, value in payload.items() if field not in shown}
+    return f" · zmiana: {_changed_fields(rest)}" if rest else ""
+
+
+def _move(old: tuple[datetime, datetime], start: datetime, end: datetime) -> str:
+    """Przesunięcie; przy zmianie długości także nowy koniec."""
+    same_length = end - start == old[1] - old[0]
+    new = _moment(start) if same_length else _range(start, end)
+    return f"{_moment(old[0])} → {new}"
+
+
 def summarize(kind: str, payload: dict, target: Task | Event | None) -> str:
     """Jednowierszowy opis propozycji dla użytkownika."""
     if kind == "create_task":
@@ -142,12 +155,22 @@ def summarize(kind: str, payload: dict, target: Task | Event | None) -> str:
     if kind == "update_task":
         old, new = target.scheduled_start, payload.get("scheduled_start")
         if old is not None and new is not None and _as_dt(new) != old:
-            return f"{target.title}: {_moment(old)} → {_moment(_as_dt(new))}"
+            end = _as_dt(payload.get("scheduled_end") or target.scheduled_end)
+            move = _move((old, target.scheduled_end), _as_dt(new), end)
+            others = _other_changes(payload, "scheduled_start", "scheduled_end")
+            return f"{target.title}: {move}{others}"
+        if old is None and new is not None:
+            # Pierwsze zaplanowanie: użytkownik musi widzieć, na kiedy.
+            when = _range(_as_dt(new), _as_dt(payload["scheduled_end"]))
+            others = _other_changes(payload, "scheduled_start", "scheduled_end")
+            return f"{target.title} → {when}{others}"
         return f"{target.title}: {_changed_fields(payload)}"
     if kind == "update_event":
         new = payload.get("start")
         if new is not None and _as_dt(new) != target.start:
-            return f"{target.title}: {_moment(target.start)} → {_moment(_as_dt(new))}"
+            end = _as_dt(payload.get("end") or target.end)
+            move = _move((target.start, target.end), _as_dt(new), end)
+            return f"{target.title}: {move}{_other_changes(payload, 'start', 'end')}"
         return f"{target.title}: {_changed_fields(payload)}"
     raise ProposalError(f"Nieznany rodzaj propozycji: {kind}")
 

@@ -427,3 +427,108 @@ def test_import_requires_week_a(client, db, files):
     assert response.json()["detail"] == "Dodaj zdjęcie planu tygodnia A"
     assert model.calls == []
     assert _count(db, Proposal) == 0
+
+
+# --- błędne dane odczytane ze zdjęć -------------------------------------------
+
+SEMESTER = {"name": "Zimowy", "start_date": "2026-10-01", "end_date": "2027-01-31"}
+
+
+def test_draft_keeps_unreadable_values_with_warnings():
+    raw = _raw(
+        [_class("Algebra", start="ok. 8", end="9.30")],
+        semester={"name": "Zimowy", "start_date": "1 października", "end_date": ""},
+        exceptions=[{"date": "jutro", "kind": "day_off"}],
+        week_labels=[{"week_start": "2026-10-06", "label": "A"}],  # wtorek
+    )
+    draft = build_draft(raw, has_week_b=False)
+    algebra = draft["classes"][0]
+    assert algebra["start_time"] == "ok. 8"
+    assert algebra["end_time"] == "09:30:00"
+    assert algebra["uncertain"] is True
+    assert draft["exceptions"][0]["uncertain"] is True
+    assert draft["week_labels"][0]["uncertain"] is True
+    text = "\n".join(draft["warnings"])
+    assert "Uzupełnij daty semestru" in text
+    assert "Algebra" in text and "Wyjątek jutro" in text
+    assert "Tydzień musi zaczynać się w poniedziałek" in text
+
+
+def test_draft_warns_about_reversed_semester_and_exception_outside():
+    reversed_dates = {**SEMESTER, "start_date": "2027-02-28"}
+    draft = build_draft(_raw([_class("A")], semester=reversed_dates), False)
+    assert "Koniec semestru nie może być przed początkiem" in draft["warnings"]
+
+    outside = [{"date": "2027-05-03", "kind": "day_off", "uncertain": False}]
+    raw = _raw([_class("A")], semester=SEMESTER, exceptions=outside)
+    draft = build_draft(raw, False)
+    assert "Wyjątek 2027-05-03: data poza semestrem" in draft["warnings"]
+    assert draft["exceptions"][0]["uncertain"] is True
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        [],
+        {"classes_week_a": "brak"},
+        {"classes_week_a": ["Algebra"]},
+        _raw([_class("A")], semester="Zimowy"),
+    ],
+)
+def test_draft_without_timetable_structure_is_unreadable(raw):
+    with pytest.raises(timetable_import.DraftUnreadable):
+        build_draft(raw, has_week_b=False)
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        (
+            {"week_labels": [{"week_start": "2026-10-06", "label": "A"}]},
+            "Tydzień musi zaczynać się w poniedziałek",
+        ),
+        (
+            {"week_labels": [{"week_start": "2027-03-01", "label": "A"}]},
+            "Tydzień poza semestrem",
+        ),
+        (
+            {"week_labels": [{"week_start": "2026-10-05", "label": "A"}] * 2},
+            "Ten sam tydzień podano kilka razy",
+        ),
+        (
+            {"exceptions": [{"date": "2027-05-03", "kind": "day_off"}]},
+            "Data wyjątku poza semestrem",
+        ),
+        (
+            {"exceptions": [{"date": "2026-11-11", "kind": "day_off"}] * 2},
+            "Na jeden dzień podano kilka wyjątków",
+        ),
+        ({"semester": None}, "Nieprawidłowy szkic planu zajęć"),
+    ],
+)
+def test_invalid_draft_is_rejected_and_timetable_kept(client, db, change, message):
+    client.put("/api/semester", json=SEMESTER)
+    item = {**_class("Stare zajęcia"), "weeks": "AB"}
+    client.post("/api/semester/classes", json=item)
+    before = _count(db, Event)
+    draft = {
+        "semester": SEMESTER,
+        "week_labels": [],
+        "exceptions": [],
+        "classes": [{**_class("Nowe"), "weeks": "AB"}],
+        "warnings": [],
+    }
+    proposal = create_proposal(
+        db,
+        conversation_id=None,
+        message_id=None,
+        kind="import_timetable",
+        args=draft,
+    )
+    body = {"payload": {**draft, **change}}
+    response = client.post(f"/api/proposals/{proposal.id}/apply", json=body)
+    assert message in str(response.json())
+    assert response.json().get("status") != "applied"
+    db.expire_all()
+    assert _count(db, Event) == before > 0
+    assert db.scalars(select(ClassSeries.subject)).all() == ["Stare zajęcia"]

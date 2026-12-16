@@ -538,3 +538,10 @@ def test_assistant_tool_catch_up_and_rules_mention_tools(db):
     result = model.calls[1]["messages"][-1]["result"]
     assert result == {"error": "Nie ma niewykonanych zadań do przeniesienia."}
     assert "propose_day_plan" in SYSTEM_RULES and "propose_catch_up" in SYSTEM_RULES
+
+
+def test_context_names_yesterday_and_tomorrow(db):
+    # Bez tego model liczył „jutro” od dnia z wcześniejszych wiadomości.
+    context = build_context(db, datetime(2026, 12, 31, 14, 0))
+    assert "Dzisiaj: czwartek, 2026-12-31" in context
+    assert "Wczoraj: środa, 2026-12-30. Jutro: piątek, 2027-01-01." in context
